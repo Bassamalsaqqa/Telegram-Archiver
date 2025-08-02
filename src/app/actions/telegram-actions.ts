@@ -29,24 +29,61 @@ export async function connect(input: z.infer<typeof InputSchema>) {
     });
 
     try {
-        await client.start({
-            phoneNumber: async () => {
-                if (!phoneNumber) throw new Error("PHONE_NUMBER_NEEDED");
-                return phoneNumber;
-            },
-            phoneCode: async () => {
-                if (!phoneCode) throw new Error("PHONE_CODE_NEEDED");
-                return phoneCode;
-            },
-            password: async () => {
-                if (!password) throw new Error("PASSWORD_NEEDED");
-                return password;
-            },
-            onError: (err: Error) => {
-                // This will not throw, but we will catch specific error messages below.
-            },
-        });
+        await client.connect(); // Use connect() instead of start() for more control
+
+        if (await client.isUserAuthorized()) {
+            const me = await client.getMe();
+            const userPhone = (me as any)?.phone;
+            return { step: 'connected' as const, session: client.session.save() as string, phoneNumber: userPhone };
+        }
+
+        // If not authorized, start the sign-in process
+        if (!phoneNumber) {
+             return { step: 'phone' as const, session: client.session.save() as string };
+        }
         
+        const phoneCodeHash = await client.sendCode({ apiId, apiHash }, phoneNumber);
+        
+        if (!phoneCode) {
+            return { step: 'code' as const, session: client.session.save() as string, error: 'A verification code has been sent. Please enter it.' };
+        }
+        
+        try {
+            await client.invoke(
+              new (require('telegram/tl/functions/auth/SignIn'))({
+                phoneNumber: phoneNumber,
+                phoneCodeHash: phoneCodeHash.phoneCodeHash,
+                phoneCode: phoneCode,
+              })
+            );
+        } catch (err: any) {
+             if (err.errorMessage === 'SESSION_PASSWORD_NEEDED') {
+                if (!password) {
+                    return { step: 'password' as const, session: client.session.save() as string };
+                }
+                
+                const passwordSrp = await client.invoke(
+                    new (require('telegram/tl/functions/account/GetPassword'))({})
+                );
+
+                const { g, p, srp_id, current_algo } = passwordSrp;
+                const { A, M1 } = await (require('telegram/Password')).computeCheck(passwordSrp, password);
+
+                await client.invoke(
+                  new (require('telegram/tl/functions/auth/CheckPassword'))({
+                    password: {
+                      srpId: srp_id,
+                      A,
+                      M1,
+                      _: 'inputCheckPasswordSRP'
+                    }
+                  })
+                );
+             } else {
+                 throw err; // Re-throw other sign-in errors
+             }
+        }
+
         const me = await client.getMe();
         const userPhone = (me as any)?.phone;
 
