@@ -40,12 +40,14 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
     const savedApiId = localStorage.getItem(API_ID_KEY);
     const savedApiHash = localStorage.getItem(API_HASH_KEY);
-    if (savedSession && savedApiId && savedApiHash) {
-      setSession(savedSession);
+    if (savedApiId && savedApiHash) {
       setApiId(savedApiId);
       setApiHash(savedApiHash);
-      // Optional: auto-connect if session exists
-      // runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
+      if (savedSession) {
+          setSession(savedSession);
+          // Optional: auto-connect if session exists
+          // runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
+      }
     }
   }, []);
 
@@ -74,9 +76,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         if (response.step === 'phone') logMessage = response.error || 'Please enter your phone number.';
         else if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
         else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
-        else if (response.step === 'credentials') logMessage = `[Error] ${response.error}`;
+        else if (response.error) logMessage = `[Error] ${response.error}`;
         
-        if (logMessage && logs[logs.length-1] !== logMessage) {
+        if (logMessage && logMessage !== logs[logs.length -1]) {
             setLogs(prev => [...prev, logMessage]);
         }
         if (response.error) {
@@ -145,15 +147,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const handleLogout = () => {
     setStatus('disconnected');
     setPhoneNumber('');
-    setApiId('');
-    setApiHash('');
     setSession('');
     setPhoneCode('');
     setPassword('');
     setLoginStep('credentials');
     localStorage.removeItem(SESSION_STORAGE_KEY);
-    localStorage.removeItem(API_ID_KEY);
-    localStorage.removeItem(API_HASH_KEY);
     setLogs(['Successfully logged out.']);
     setErrorMessage('');
   };

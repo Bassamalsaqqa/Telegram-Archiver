@@ -38,7 +38,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
                 return password;
             },
             onError: (err) => {
-                throw err;
+                // This is intentionally left blank. Errors are handled in the catch block.
             },
         });
         
@@ -47,6 +47,10 @@ export async function connect(input: z.infer<typeof InputSchema>) {
     } catch (err: any) {
         const errorMessage = err.message || '';
         const currentSession = client.session.save() as string;
+        
+        if (client.connected) {
+            await client.disconnect();
+        }
 
         if (errorMessage.includes('PHONE_NUMBER_NEEDED')) {
             return { step: 'phone' as const, session: currentSession };
@@ -58,23 +62,13 @@ export async function connect(input: z.infer<typeof InputSchema>) {
             return { step: 'password' as const, session: currentSession };
         }
         if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
-            if(client.connected){
-                await client.disconnect();
-            }
             return { step: 'phone' as const, session: '', error: 'Invalid phone number. Please try again.' };
         }
         if (errorMessage.includes('API_ID_INVALID') || errorMessage.includes('API_HASH_INVALID')) {
-            if(client.connected){
-                await client.disconnect();
-            }
             return { step: 'credentials' as const, session: '', error: 'Invalid API ID or Hash.' };
         }
-
-        if (client.connected) {
-            await client.disconnect();
-        }
         
-        // Throw for any other unexpected errors
-        throw new Error(`An unexpected error occurred: ${errorMessage}`);
+        // For any other unexpected errors, return a generic error message
+        return { step: 'credentials' as const, session: '', error: `An unexpected error occurred: ${errorMessage}` };
     }
 }
