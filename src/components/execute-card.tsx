@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useEffect, useRef } from 'react';
@@ -10,6 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Label } from '@/components/ui/label';
 import { Play, StopCircle, CheckCircle, XCircle, LoaderCircle } from 'lucide-react';
 
+/** Props for the ExecuteCard component. */
 interface ExecuteCardProps {
   config: JobConfig;
   disabled: boolean;
@@ -21,16 +23,32 @@ interface ExecuteCardProps {
   setLogs: Dispatch<SetStateAction<string[]>>;
 }
 
+/**
+ * A UI component for starting, stopping, and monitoring the archiving process.
+ * It displays the current status, a progress bar, and a live activity log.
+ * NOTE: The current implementation uses a simulated progress timer and does not
+ * yet perform a real archiving operation.
+ */
 export default function ExecuteCard({ disabled, config, status, setStatus, progress, setProgress, logs, setLogs }: ExecuteCardProps) {
+  // Ref to hold the interval ID for the simulated progress.
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  // Ref to the log container for auto-scrolling.
   const logContainerRef = useRef<HTMLDivElement>(null);
 
+  // Effect to automatically scroll the log view to the bottom when new logs are added.
   useEffect(() => {
     if (logContainerRef.current) {
-      logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+      const scrollElement = logContainerRef.current.parentElement?.parentElement;
+      if (scrollElement) {
+        scrollElement.scrollTop = scrollElement.scrollHeight;
+      }
     }
   }, [logs]);
   
+  /**
+   * Starts the (currently simulated) archiving process.
+   * It validates required inputs and kicks off a timer to update progress.
+   */
   const startArchiving = () => {
     if (!config.channelId || !config.destinationPath) {
       setLogs(prev => [...prev, '[Error] Channel ID and Destination Path are required to start.']);
@@ -41,6 +59,8 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
     setProgress(0);
     setLogs([`Starting archive for ${config.channelId}...`]);
 
+    // ** SIMULATION LOGIC **
+    // This will be replaced with real progress updates from the server.
     intervalRef.current = setInterval(() => {
       setProgress(prev => {
         if (prev >= 100) {
@@ -56,6 +76,9 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
     }, 1000);
   };
 
+  /**
+   * Stops the archiving process.
+   */
   const stopArchiving = () => {
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
@@ -65,6 +88,9 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
     setLogs(prev => [...prev, 'Process stopped by user.']);
   };
 
+  /**
+   * Returns a JSX element with an icon and text for the current archiving status.
+   */
   const getStatusDisplay = () => {
     switch (status) {
       case 'running':
@@ -100,8 +126,8 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
         </div>
         <div>
           <Label htmlFor="activity-log" className="text-sm font-medium">Activity Log</Label>
-          <ScrollArea className="h-48 w-full rounded-md border mt-2">
-            <div ref={logContainerRef} className="p-4 text-sm font-mono">
+          <ScrollArea ref={logContainerRef} className="h-48 w-full rounded-md border mt-2">
+            <div className="p-4 text-sm font-mono">
               {logs.map((log, i) => (
                 <div key={i}>{log}</div>
               ))}

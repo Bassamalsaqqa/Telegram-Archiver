@@ -1,6 +1,7 @@
+
 "use client";
 
-import React, { useState } from 'react';
+import React from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { format } from 'date-fns';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,15 +15,24 @@ import { useToast } from "@/hooks/use-toast"
 import { Calendar as CalendarIcon, TestTube2, Video, Image as ImageIcon, FileText, Music } from 'lucide-react';
 import type { JobConfig } from '@/app/page';
 
+/** Props for the JobConfigCard component. */
 interface JobConfigCardProps {
   config: JobConfig;
   setConfig: Dispatch<SetStateAction<JobConfig>>;
   disabled: boolean;
 }
 
+/**
+ * A UI component for configuring the specifics of an archiving job.
+ * This includes the target channel, destination, date range, and media types.
+ */
 export default function JobConfigCard({ config, setConfig, disabled }: JobConfigCardProps) {
   const { toast } = useToast();
 
+  /**
+   * Tests the connection to the specified channel ID.
+   * NOTE: This is currently a simulation and does not perform a real API call.
+   */
   const handleTestConnection = () => {
     if (!config.channelId) {
       toast({
@@ -37,8 +47,10 @@ export default function JobConfigCard({ config, setConfig, disabled }: JobConfig
       description: `Pinging channel: ${config.channelId}`,
     });
 
-    // Simulate API call
+    // ** SIMULATION LOGIC **
+    // This will be replaced with a real API call to check channel existence.
     setTimeout(() => {
+      // Simulate a failure for channel IDs containing "fail".
       if (config.channelId.includes("fail")) {
         toast({
           variant: "destructive",
@@ -55,6 +67,11 @@ export default function JobConfigCard({ config, setConfig, disabled }: JobConfig
     }, 1500);
   };
 
+  /**
+   * Handles changes to the media type checkboxes.
+   * @param mediaType The key of the media type being changed.
+   * @param checked The new checked state.
+   */
   const handleMediaTypeChange = (mediaType: keyof JobConfig['mediaTypes'], checked: boolean) => {
     setConfig(prev => ({
       ...prev,
@@ -69,17 +86,22 @@ export default function JobConfigCard({ config, setConfig, disabled }: JobConfig
         <CardDescription>Specify the details for the media you want to archive.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {/* Channel ID and Test Button */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div className="md:col-span-2 space-y-2">
             <Label htmlFor="channelId">Target Channel ID</Label>
-            <Input id="channelId" placeholder="@public_channel_name" value={config.channelId} onChange={e => setConfig(p => ({...p, channelId: e.target.value}))} />
+            <Input id="channelId" placeholder="@public_channel_name or chat ID" value={config.channelId} onChange={e => setConfig(p => ({...p, channelId: e.target.value}))} />
           </div>
-          <Button onClick={handleTestConnection} variant="outline"><TestTube2 /> Test Connection</Button>
+          <Button onClick={handleTestConnection} variant="outline"><TestTube2 /> Test Channel</Button>
         </div>
+
+        {/* Destination Path */}
         <div className="space-y-2">
           <Label htmlFor="destinationPath">Download Destination</Label>
           <Input id="destinationPath" placeholder="/path/to/downloads" value={config.destinationPath} onChange={e => setConfig(p => ({...p, destinationPath: e.target.value}))} />
         </div>
+
+        {/* Date Range Pickers */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label>Date Range (Optional)</Label>
@@ -109,6 +131,8 @@ export default function JobConfigCard({ config, setConfig, disabled }: JobConfig
             </div>
           </div>
         </div>
+
+        {/* Media Type Checkboxes */}
         <div>
           <Label>Media Types</Label>
           <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-4">

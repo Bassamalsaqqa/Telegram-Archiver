@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState } from 'react';
@@ -12,12 +13,18 @@ import { ChevronsUpDown, DownloadCloud, Replace } from 'lucide-react';
 import type { JobConfig } from '@/app/page';
 import { Button } from '@/components/ui/button';
 
+/** Props for the PerformanceCard component. */
 interface PerformanceCardProps {
   config: JobConfig;
   setConfig: Dispatch<SetStateAction<JobConfig>>;
   disabled: boolean;
 }
 
+/**
+ * A UI component for configuring performance-related settings for the archiving job.
+ * This includes concurrency, speed limits, and file overwrite settings.
+ * The card is collapsible to save space.
+ */
 export default function PerformanceCard({ config, setConfig, disabled }: PerformanceCardProps) {
   const [isOpen, setIsOpen] = useState(false);
   
@@ -40,6 +47,7 @@ export default function PerformanceCard({ config, setConfig, disabled }: Perform
         </CardHeader>
         <CollapsibleContent>
           <CardContent className="space-y-6">
+            {/* Concurrency Slider */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <DownloadCloud className="text-muted-foreground" />
@@ -54,6 +62,7 @@ export default function PerformanceCard({ config, setConfig, disabled }: Perform
                 onValueChange={(value) => setConfig(p => ({ ...p, concurrency: value[0] }))}
               />
             </div>
+            {/* Speed Limit Input */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                  <DownloadCloud className="text-muted-foreground" />
@@ -67,6 +76,7 @@ export default function PerformanceCard({ config, setConfig, disabled }: Perform
                 onChange={(e) => setConfig(p => ({...p, speedLimitKb: Number(e.target.value)}))}
               />
             </div>
+            {/* Overwrite Files Switch */}
             <div className="flex items-center space-x-2 pt-2">
               <Replace className="text-muted-foreground" />
               <Switch id="overwrite" checked={config.overwrite} onCheckedChange={(checked) => setConfig(p => ({...p, overwrite: checked}))} />

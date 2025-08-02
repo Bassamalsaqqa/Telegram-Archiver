@@ -12,8 +12,10 @@ import { LogIn, LogOut, Wifi, WifiOff, LoaderCircle, MessageSquareWarning } from
 import type { ConnectionStatus } from '@/app/page';
 import { connect } from '@/app/actions/telegram-actions';
 
+/** The different steps in the multi-stage login process. */
 type LoginStep = 'credentials' | 'phone' | 'code' | 'password' | 'connected';
 
+/** Props for the ConnectionCard component. */
 interface ConnectionCardProps {
   status: ConnectionStatus;
   setStatus: Dispatch<SetStateAction<ConnectionStatus>>;
@@ -23,22 +25,33 @@ interface ConnectionCardProps {
   setLogs: Dispatch<SetStateAction<string[]>>;
 }
 
+/** Local storage keys for persisting connection info. */
 const SESSION_STORAGE_KEY = 'telegram_session';
 const API_ID_KEY = 'telegram_api_id';
 const API_HASH_KEY = 'telegram_api_hash';
 
+/**
+ * A UI component that manages the connection to Telegram.
+ * It handles user input for API credentials, phone number, verification codes,
+ * and 2FA passwords. It also persists session data to local storage.
+ */
 export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, logs, setLogs }: ConnectionCardProps) {
+  // The current step in the login flow (e.g., 'credentials', 'phone').
   const [loginStep, setLoginStep] = useState<LoginStep>('credentials');
+  // State for API credentials and session info.
   const [apiId, setApiId] = useState('');
   const [apiHash, setApiHash] = useState('');
   const [session, setSession] = useState('');
+  // State for user inputs during the login process.
   const [phoneCode, setPhoneCode] = useState('');
   const [password, setPassword] = useState('');
   const [forceSMS, setForceSMS] = useState(false);
+  // State for UI feedback.
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [userPhoneDisplay, setUserPhoneDisplay] = useState('');
 
+  // On component mount, load saved credentials from local storage.
   useEffect(() => {
     const savedApiId = localStorage.getItem(API_ID_KEY);
     const savedApiHash = localStorage.getItem(API_HASH_KEY);
@@ -49,12 +62,21 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       setApiHash(savedApiHash);
       if (savedSession) {
           setSession(savedSession);
-          // Try to auto-connect if session exists
-          handleConnect(parseInt(savedApiId), savedApiHash, savedSession);
+          // If a session exists, try to auto-connect.
+          handleConnect({
+            apiId: parseInt(savedApiId),
+            apiHash: savedApiHash,
+            session: savedSession
+          });
       }
     }
   }, []);
 
+  /**
+   * The core function that calls the `connect` server action.
+   * It handles the response and updates the component's state accordingly.
+   * @param payload The data to send to the server action.
+   */
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
     setStatus('connecting');
@@ -62,6 +84,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     
     try {
       const response = await connect(payload);
+      // Log the raw server response for debugging purposes.
       setLogs(prev => [...prev, `Server Response: ${JSON.stringify(response)}`]);
       
       if (response.session) {
@@ -74,31 +97,30 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         if (response.session) {
           localStorage.setItem(SESSION_STORAGE_KEY, response.session);
         }
-        // Save API ID and Hash only on successful connection
+        // Save API ID and Hash only on a fully successful connection.
         if (payload.apiId && payload.apiHash) {
             localStorage.setItem(API_ID_KEY, payload.apiId.toString());
             localStorage.setItem(API_HASH_KEY, payload.apiHash);
         }
         if(response.phoneNumber){
             setUserPhoneDisplay(response.phoneNumber);
+            setPhoneNumber(response.phoneNumber);
         }
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
+        // Handle intermediate steps or errors returned by the server.
         setStatus(response.step === 'credentials' ? 'disconnected' : 'connecting'); 
         let logMessage = '';
         if (response.step === 'phone') logMessage = response.error || 'Please enter your phone number.';
-        else if (response.step === 'code') logMessage = response.error || 'A verification code has been sent to you. Please enter it.';
-        else if (response.step === 'password') logMessage = response.error || 'Please enter your two-factor authentication password.';
+        else if (response.step === 'code') logMessage = response.error || 'A verification code has been sent. Please enter it.';
+        else if (response.step === 'password') logMessage = response.error || 'Please enter your 2FA password.';
         else if (response.error) logMessage = `[Error] ${response.error}`;
         
+        // Add log message if it's new.
         if (logMessage && logs[logs.length - 1] !== logMessage) {
             setLogs(prev => [...prev, logMessage]);
         }
-        if (response.error) {
-             setErrorMessage(response.error);
-        } else {
-             setErrorMessage('');
-        }
+        setErrorMessage(response.error || '');
         setLoginStep(response.step);
       }
     } catch (e: any) {
@@ -117,9 +139,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
   }
 
-  const handleConnect = async (apiIdParam?: number, apiHashParam?: string, sessionParam?: string) => {
-    const currentApiId = apiIdParam ? apiIdParam.toString() : apiId;
-    const currentApiHash = apiHashParam || apiHash;
+  /** Wrapper for `runConnect` to handle the initial connection attempt. */
+  const handleConnect = async (params?: { apiId?: number, apiHash?: string, session?: string }) => {
+    const currentApiId = params?.apiId ? params.apiId.toString() : apiId;
+    const currentApiHash = params?.apiHash || apiHash;
     
     if (!currentApiId || !currentApiHash) {
       const errorText = '[Error] API ID and API Hash are required.';
@@ -128,9 +151,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       return;
     }
     setLogs(prev => [...prev, 'Attempting to connect...']);
-    runConnect({ apiId: parseInt(currentApiId), apiHash: currentApiHash, session: sessionParam || session });
+    runConnect({ apiId: parseInt(currentApiId), apiHash: currentApiHash, session: params?.session || session });
   };
 
+  /** Handles submission of the phone number. */
   const handlePhoneSubmit = async () => {
     if (!phoneNumber) {
       const errorText = '[Error] Phone number is required.';
@@ -142,6 +166,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, forceSMS });
   };
   
+  /** Handles submission of the verification code. */
   const handleCodeSubmit = async () => {
     if(!phoneCode) {
         const errorText = '[Error] Verification code is required.';
@@ -153,6 +178,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode });
   };
 
+  /** Handles submission of the 2FA password. */
   const handlePasswordSubmit = async () => {
     if(!password){
         const errorText = '[Error] Password is required.';
@@ -164,6 +190,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode, password });
   }
 
+  /** Logs the user out and clears all session data. */
   const handleLogout = () => {
     setStatus('disconnected');
     setPhoneNumber('');
@@ -179,6 +206,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   
   const isInputDisabled = isProcessing;
 
+  /** Returns a JSX element with an icon and text indicating the current connection status. */
   const getStatusIndicator = () => {
     if (isProcessing) {
       return <><LoaderCircle className="animate-spin" /> Status: Connecting...</>;
@@ -206,10 +234,12 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         <CardDescription>Enter your Telegram API credentials to connect.</CardDescription>
       </CardHeader>
       <CardContent className="flex-grow space-y-4">
-        {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
+        {errorMessage && <p className="text-sm font-bold text-destructive">{errorMessage}</p>}
+        
+        {/* Render different input forms based on the current loginStep */}
         {loginStep !== 'connected' && (
           <>
-            {(loginStep === 'credentials') && (
+            {loginStep === 'credentials' && (
               <>
                 <div className="space-y-2">
                   <Label htmlFor="apiId">API ID</Label>
@@ -255,6 +285,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
+        {/* Render the appropriate button for the current login step */}
         {loginStep === 'credentials' && <Button onClick={() => handleConnect()} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
         {loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isInputDisabled}>Submit Phone</Button>}
         {loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isInputDisabled}>Submit Code</Button>}
