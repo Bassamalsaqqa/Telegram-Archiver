@@ -30,6 +30,7 @@ const InputSchema = z.object({
     overwrite: z.boolean(),
     concurrency: z.number(),
     speedLimitKb: z.number(),
+    maxMessages: z.number().optional().default(10000),
   }),
 });
 
@@ -78,19 +79,18 @@ function generateFileName(message: Api.Message, mediaType: string): string {
     return `${messageId}.${extension}`;
 }
 
-
 /**
  * Sanitizes a string to be used as a valid directory name.
+ * Allows Unicode characters but removes characters that are unsafe for file systems.
  * @param name - The input string.
  * @returns A sanitized string safe for use as a directory name.
  */
 function sanitizeDirName(name: string): string {
-    return name.replace(/[^a-z0-9_.-]/gi, '_');
+    return name.replace(/[\\/:\*\?"<>\|]/g, '_');
 }
 
-
 /**
- * Downloads a specific piece of media from a message and saves it.
+ * Downloads a specific piece of media from a message and saves it with metadata.
  * @param client - The connected TelegramClient instance.
  * @param message - The message containing the media.
  * @param mediaType - The type of media to download.
@@ -131,26 +131,34 @@ async function downloadMedia(
     logs.push(`[${mediaType}] Found in message ${message.id}. Downloading ${baseFileName}...`);
 
     const fileBuffer = await client.downloadMedia(message, {
-        // progressCallback can be used in the future for real-time progress
+        // progressCallback can be used here in the future
     });
 
     if (fileBuffer) {
+        // Save media file
         await fs.writeFile(mediaFilePath, fileBuffer);
 
-        if (message.text) {
-            await fs.writeFile(metaFilePath, message.text);
-        }
+        // Create and save metadata file
+        const senderId = message.senderId?.toString() || 'N/A';
+        const metadataContent = [
+            `Message ID: ${message.id}`,
+            `Date: ${messageDate.toISOString()}`,
+            `Sender ID: ${senderId}`,
+            `Text:`,
+            message.text || ''
+        ].join('\n');
+        
+        await fs.writeFile(metaFilePath, metadataContent, { encoding: 'utf-8' });
+
         return true;
     }
     return false;
 }
 
-
 /**
  * Starts the media archiving process based on the provided job configuration.
- * This server action connects to Telegram, iterates through messages, downloads selected media types,
- * and saves them to the server's filesystem along with their corresponding text captions.
- * The files are organized into a directory structure: destination/channel_id/year/month/day/
+ * This server action connects to Telegram, iterates through messages with pagination,
+ * downloads selected media types, and saves them to the server's filesystem.
  *
  * @param input - The input containing the session string and job configuration.
  * @returns A promise that resolves to an array of log messages.
@@ -170,10 +178,14 @@ export async function startArchiving(
 
   const { session, apiId, apiHash, config } = validatedInput.data;
   
+  if (!config.mediaTypes.videos && !config.mediaTypes.photos && !config.mediaTypes.documents && !config.mediaTypes.audio) {
+      logs.push('[Error] No media types selected. Please select at least one.');
+      return logs;
+  }
+  
   const client = new TelegramClient(new StringSession(session), apiId, apiHash, {
       connectionRetries: 5,
   });
-
 
   try {
     logs.push('Connecting to Telegram...');
@@ -183,54 +195,91 @@ export async function startArchiving(
       logs.push('[Error] Session expired or invalid. Please reconnect.');
       return logs;
     }
-
-    logs.push(`Fetching channel: ${config.channelId}`);
-    const channel = await client.getEntity(config.channelId);
+    
+    let channel;
+    try {
+        logs.push(`Fetching channel: ${config.channelId}`);
+        channel = await client.getEntity(config.channelId);
+    } catch (err: any) {
+        const errorMsg = `Could not access channel "${config.channelId}". Please ensure the ID is correct and the channel is public or you are a member.`;
+        console.error('GetEntity Error:', err);
+        logs.push(`[Error] ${errorMsg}`);
+        return logs;
+    }
 
     logs.push('Starting to iterate through messages...');
 
-    const messages = await client.getMessages(channel, {
-      limit: 100, // TODO: Implement full pagination
-      // NOTE: The library does not currently support date range filters directly
-      // in getMessages. This would need to be handled by iterating and checking timestamps.
-    });
-
-    const totalMessages = messages.length;
-    let processedMessages = 0;
+    let offsetId = 0;
+    let totalMessagesProcessed = 0;
     let filesDownloaded = 0;
     let filesSkipped = 0;
+    const maxMessages = config.maxMessages || 10000;
 
-    for (const message of messages) {
-        processedMessages++;
-        let downloaded = false;
-        let mediaFound = false;
-
-        // Process media in a specific order to avoid duplicates (e.g., video vs. its thumbnail)
-        if (config.mediaTypes.videos && message.video) {
-            mediaFound = true;
-            downloaded = await downloadMedia(client, message, 'Video', config, logs);
-        } else if (config.mediaTypes.photos && message.photo) {
-            mediaFound = true;
-            downloaded = await downloadMedia(client, message, 'Photo', config, logs);
-        } else if (config.mediaTypes.documents && message.document) {
-            mediaFound = true;
-            downloaded = await downloadMedia(client, message, 'Document', config, logs);
-        } else if (config.mediaTypes.audio && message.audio) {
-            mediaFound = true;
-            downloaded = await downloadMedia(client, message, 'Audio', config, logs);
+    while (totalMessagesProcessed < maxMessages) {
+        let messages;
+        try {
+            messages = await client.getMessages(channel, {
+                limit: 100,
+                offsetId: offsetId,
+                filter: new Api.InputMessagesFilterEmpty() // Use a generic filter
+            });
+        } catch(err: any) {
+            logs.push(`[Error] Failed to fetch a batch of messages: ${err.message}`);
+            break;
         }
 
-        if (mediaFound) {
-            if (downloaded) {
-                filesDownloaded++;
-            } else {
-                filesSkipped++;
+        if (messages.length === 0) {
+            logs.push('No more messages found.');
+            break;
+        }
+
+        for (const message of messages) {
+            totalMessagesProcessed++;
+            offsetId = message.id;
+            const messageDate = new Date(message.date * 1000);
+
+            // Stop if message is older than the start date
+            if (config.dates.start && messageDate < config.dates.start) {
+                logs.push(`Reached start date limit. Stopping at message ${message.id}.`);
+                totalMessagesProcessed = maxMessages; // Force outer loop to break
+                break;
             }
+             // Skip if message is outside the date range
+            if (config.dates.end && messageDate > config.dates.end) continue;
+
+
+            let downloaded = false;
+            let mediaFound = false;
+
+            if (config.mediaTypes.videos && message.video) {
+                mediaFound = true;
+                downloaded = await downloadMedia(client, message, 'Video', config, logs);
+            } else if (config.mediaTypes.photos && message.photo) {
+                mediaFound = true;
+                downloaded = await downloadMedia(client, message, 'Photo', config, logs);
+            } else if (config.mediaTypes.documents && message.document) {
+                mediaFound = true;
+                downloaded = await downloadMedia(client, message, 'Document', config, logs);
+            } else if (config.mediaTypes.audio && message.audio) {
+                mediaFound = true;
+                downloaded = await downloadMedia(client, message, 'Audio', config, logs);
+            }
+
+            if (mediaFound) {
+                if (downloaded) {
+                    filesDownloaded++;
+                } else {
+                    filesSkipped++;
+                }
+            }
+            if (totalMessagesProcessed >= maxMessages) break;
         }
+        logs.push(`-- Processed ${totalMessagesProcessed} messages so far...`);
     }
 
+
     logs.push(`--- Archive Summary ---`);
-    logs.push(`Processed ${totalMessages} messages.`);
+    logs.push(`Processed ${totalMessagesProcessed} messages.`);
     logs.push(`Downloaded ${filesDownloaded} new files.`);
     logs.push(`Skipped ${filesSkipped} existing files.`);
     logs.push('-----------------------');

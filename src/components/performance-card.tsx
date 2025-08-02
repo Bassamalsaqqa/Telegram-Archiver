@@ -9,7 +9,7 @@ import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ChevronsUpDown, DownloadCloud, Replace } from 'lucide-react';
+import { ChevronsUpDown, DownloadCloud, Replace, History } from 'lucide-react';
 import type { JobConfig } from '@/app/page';
 import { Button } from '@/components/ui/button';
 
@@ -60,6 +60,20 @@ export default function PerformanceCard({ config, setConfig, disabled }: Perform
                 step={1}
                 value={[config.concurrency]}
                 onValueChange={(value) => setConfig(p => ({ ...p, concurrency: value[0] }))}
+              />
+            </div>
+             {/* Max Messages Input */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                 <History className="text-muted-foreground" />
+                <Label htmlFor="maxMessages">Max Messages to Scan</Label>
+              </div>
+              <Input
+                id="maxMessages"
+                type="number"
+                placeholder="e.g., 10000"
+                value={config.maxMessages}
+                onChange={(e) => setConfig(p => ({...p, maxMessages: Number(e.target.value)}))}
               />
             </div>
             {/* Speed Limit Input */}

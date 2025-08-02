@@ -48,6 +48,7 @@ export interface JobConfig {
   overwrite: boolean;
   concurrency: number;
   speedLimitKb: number;
+  maxMessages?: number;
 }
 
 /**
@@ -82,6 +83,7 @@ export default function Home() {
     overwrite: false,
     concurrency: 5,
     speedLimitKb: 0,
+    maxMessages: 10000,
   });
 
   // State for the archiving process.
