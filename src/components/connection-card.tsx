@@ -27,8 +27,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const [session, setSession] = useState('');
   const [phoneCode, setPhoneCode] = useState('');
   const [password, setPassword] = useState('');
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const runConnect = async (payload: any) => {
+    setIsProcessing(true);
     setStatus('connecting');
     try {
       const response = await connect(payload);
@@ -36,9 +38,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
       if (response.step === 'connected') {
         setStatus('connected');
-        setLogs(prev => [...prev, 'Successfully connected!']);
         setLoginStep('connected'); 
+        setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
+        setStatus('connecting'); // It's still a 'connecting' process, but user input is needed
         setLoginStep(response.step);
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
@@ -50,6 +53,8 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       console.error(e);
       setStatus('error');
       setLogs(prev => [...prev, `[Error] ${e.message}`]);
+    } finally {
+      setIsProcessing(false);
     }
   }
 
@@ -102,24 +107,24 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   };
 
   const getStatusIndicator = () => {
+    if (isProcessing) {
+      return <><LoaderCircle className="animate-spin" /> Status: Connecting...</>;
+    }
     switch (status) {
       case 'connected':
         return <><Wifi className="text-green-500" /> Status: Connected as {phoneNumber}</>;
       case 'connecting':
-        return <><LoaderCircle className="animate-spin" /> Status: {
-          loginStep === 'phone' ? 'Awaiting Phone Number...' :
-          loginStep === 'code' ? 'Awaiting Code...' :
-          loginStep === 'password' ? 'Awaiting Password...' :
-          'Connecting...'
-        }</>;
+         let message = 'Connecting...';
+         if (loginStep === 'phone') message = 'Awaiting Phone Number...';
+         if (loginStep === 'code') message = 'Awaiting Code...';
+         if (loginStep === 'password') message = 'Awaiting Password...';
+        return <><Wifi className="text-yellow-500" /> Status: {message}</>;
       case 'error':
         return <><WifiOff className="text-destructive" /> Status: Connection Failed</>;
       default:
         return <><WifiOff className="text-muted-foreground" /> Status: Not Connected</>;
     }
   };
-
-  const isConnecting = status === 'connecting';
 
   return (
     <Card className="h-full flex flex-col">
@@ -134,30 +139,30 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
               <>
                 <div className="space-y-2">
                   <Label htmlFor="apiId">API ID</Label>
-                  <Input id="apiId" placeholder="Your Telegram API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={isConnecting} />
+                  <Input id="apiId" placeholder="Your Telegram API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={isProcessing} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="apiHash">API Hash</Label>
-                  <Input id="apiHash" type="password" placeholder="Your Telegram API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={isConnecting} />
+                  <Input id="apiHash" type="password" placeholder="Your Telegram API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={isProcessing} />
                 </div>
               </>
             )}
             {loginStep === 'phone' && (
               <div className="space-y-2">
                 <Label htmlFor="phone">Phone Number</Label>
-                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isConnecting} />
+                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isProcessing} />
               </div>
             )}
             {loginStep === 'code' && (
               <div className="space-y-2">
                 <Label htmlFor="code">Verification Code</Label>
-                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} disabled={isConnecting}/>
+                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} disabled={isProcessing}/>
               </div>
             )}
             {loginStep === 'password' && (
               <div className="space-y-2">
                 <Label htmlFor="password">2FA Password</Label>
-                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} disabled={isConnecting}/>
+                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} disabled={isProcessing}/>
               </div>
             )}
           </>
@@ -167,11 +172,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isConnecting}><LogIn /> Connect</Button>}
-        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isConnecting}>Submit Phone</Button>}
-        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isConnecting}>Submit Code</Button>}
-        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isConnecting}>Submit Password</Button>}
-        {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full"><LogOut /> Logout</Button>}
+        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isProcessing}><LogIn /> Connect</Button>}
+        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isProcessing}>Submit Phone</Button>}
+        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isProcessing}>Submit Code</Button>}
+        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isProcessing}>Submit Password</Button>}
+        {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full" disabled={isProcessing}><LogOut /> Logout</Button>}
       </CardFooter>
     </Card>
   );
