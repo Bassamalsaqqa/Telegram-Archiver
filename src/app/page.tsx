@@ -78,6 +78,7 @@ export default function Home() {
                 setStatus={setConnectionStatus}
                 phoneNumber={phoneNumber}
                 setPhoneNumber={setPhoneNumber}
+                logs={logs}
                 setLogs={setLogs}
               />
             </div>

@@ -18,10 +18,11 @@ interface ConnectionCardProps {
   setStatus: Dispatch<SetStateAction<ConnectionStatus>>;
   phoneNumber: string;
   setPhoneNumber: Dispatch<SetStateAction<string>>;
+  logs: string[];
   setLogs: Dispatch<SetStateAction<string[]>>;
 }
 
-export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, setLogs }: ConnectionCardProps) {
+export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, logs, setLogs }: ConnectionCardProps) {
   const [loginStep, setLoginStep] = useState<LoginStep>('credentials');
   const [apiId, setApiId] = useState('');
   const [apiHash, setApiHash] = useState('');
@@ -50,7 +51,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
         else if (response.error) logMessage = `[Error] ${response.error}`;
         
-        if (logMessage && logMessage !== logs[logs.length -1]) {
+        if (logMessage) {
             setLogs(prev => [...prev, logMessage]);
         }
         setLoginStep(response.step);
