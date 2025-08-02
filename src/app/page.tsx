@@ -59,6 +59,8 @@ export default function Home() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   // State for the user's phone number, displayed on the connection card.
   const [phoneNumber, setPhoneNumber] = useState<string>('');
+  // State for the active Telegram session string.
+  const [session, setSession] = useState('');
   
   // State for the job configuration, editable by the user.
   const [jobConfig, setJobConfig] = useState<JobConfig>({
@@ -90,18 +92,15 @@ export default function Home() {
 
   // Effect to reset the UI and logs if the connection is lost.
   useEffect(() => {
-    if (!isConnected) {
-      setLogs(prev => {
-          // Avoid adding duplicate "Connection lost" messages if one already exists.
-          if (prev.length > 0 && prev[prev.length - 1].startsWith('Connection lost')) {
-            return prev;
-          }
-          return [...prev, 'Connection lost. Please reconnect.'];
-      });
+    if (!isConnected && archivingStatus !== 'idle') {
+      const message = 'Connection lost. Please reconnect.';
+       if (logs[logs.length - 1] !== message) {
+            setLogs(prev => [...prev, message]);
+       }
       setArchivingStatus('idle');
       setProgress(0);
     }
-  }, [isConnected]);
+  }, [isConnected, logs, archivingStatus]);
 
   return (
     <div className="flex min-h-screen flex-col bg-background font-body text-foreground">
@@ -116,6 +115,8 @@ export default function Home() {
                 setStatus={setConnectionStatus}
                 phoneNumber={phoneNumber}
                 setPhoneNumber={setPhoneNumber}
+                session={session}
+                setSession={setSession}
                 logs={logs}
                 setLogs={setLogs}
               />
@@ -133,6 +134,7 @@ export default function Home() {
                 disabled={!isConnected || archivingStatus === 'running'}
               />
               <ExecuteCard
+                session={session}
                 config={jobConfig}
                 disabled={!isConnected}
                 status={archivingStatus}

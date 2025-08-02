@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { JobConfig, ArchivingStatus } from '@/app/page';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,46 +10,74 @@ import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Label } from '@/components/ui/label';
 import { Play, StopCircle, CheckCircle, XCircle, LoaderCircle } from 'lucide-react';
+import { startArchiving, type ProgressUpdate } from '@/app/actions/archiver-actions';
 
 /** Props for the ExecuteCard component. */
 interface ExecuteCardProps {
+  /** The Telegram session string. */
+  session: string;
+  /** The current job configuration. */
   config: JobConfig;
+  /** Whether the card's controls should be disabled. */
   disabled: boolean;
+  /** The current status of the archiving process. */
   status: ArchivingStatus;
+  /** Function to update the archiving status. */
   setStatus: Dispatch<SetStateAction<ArchivingStatus>>;
+  /** The current progress of the archiving job (0-100). */
   progress: number;
+  /** Function to update the progress. */
   setProgress: Dispatch<SetStateAction<number>>;
+  /** The array of log messages. */
   logs: string[];
+  /** Function to update the log messages. */
   setLogs: Dispatch<SetStateAction<string[]>>;
 }
 
 /**
  * A UI component for starting, stopping, and monitoring the archiving process.
  * It displays the current status, a progress bar, and a live activity log.
- * NOTE: The current implementation uses a simulated progress timer and does not
- * yet perform a real archiving operation.
+ * It communicates with a server action to perform the actual archiving.
  */
-export default function ExecuteCard({ disabled, config, status, setStatus, progress, setProgress, logs, setLogs }: ExecuteCardProps) {
-  // Ref to hold the interval ID for the simulated progress.
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+export default function ExecuteCard({ session, disabled, config, status, setStatus, progress, setProgress, logs, setLogs }: ExecuteCardProps) {
+  // A ref to track if the stop process was initiated by the user.
+  const stopInitiated = useRef(false);
+
   // Ref to the log container for auto-scrolling.
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   // Effect to automatically scroll the log view to the bottom when new logs are added.
   useEffect(() => {
-    if (logContainerRef.current) {
-      const scrollElement = logContainerRef.current.parentElement?.parentElement;
-      if (scrollElement) {
-        scrollElement.scrollTop = scrollElement.scrollHeight;
-      }
+    const scrollViewport = logContainerRef.current?.querySelector('div');
+    if (scrollViewport) {
+      scrollViewport.scrollTop = scrollViewport.scrollHeight;
     }
   }, [logs]);
+
+  /**
+   * Handles progress updates from the server action.
+   * @param update - The progress update object from the server.
+   */
+  const handleProgress = (update: ProgressUpdate) => {
+    if (update.message) {
+      setLogs(prev => [...prev, update.message]);
+    }
+    if (update.progress !== undefined) {
+      setProgress(update.progress);
+    }
+    if (update.type === 'error') {
+      setStatus('error');
+    }
+    if (update.type === 'complete') {
+      setStatus('success');
+      setProgress(100);
+    }
+  };
   
   /**
-   * Starts the (currently simulated) archiving process.
-   * It validates required inputs and kicks off a timer to update progress.
+   * Starts the archiving process by calling the server action.
    */
-  const startArchiving = () => {
+  const handleStartArchiving = async () => {
     if (!config.channelId || !config.destinationPath) {
       setLogs(prev => [...prev, '[Error] Channel ID and Destination Path are required to start.']);
       return;
@@ -58,34 +86,32 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
     setStatus('running');
     setProgress(0);
     setLogs([`Starting archive for ${config.channelId}...`]);
+    stopInitiated.current = false;
 
-    // ** SIMULATION LOGIC **
-    // This will be replaced with real progress updates from the server.
-    intervalRef.current = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 100) {
-          if (intervalRef.current) clearInterval(intervalRef.current);
-          setStatus('success');
-          setLogs(prevLogs => [...prevLogs, 'Archiving complete!']);
-          return 100;
-        }
-        const newProgress = prev + 10;
-        setLogs(prevLogs => [...prevLogs, `Downloading media... (${newProgress}%)`]);
-        return newProgress;
+    try {
+      // The server action is not awaited here, as it's a long-running process.
+      // Progress is handled by the callback.
+      await startArchiving({ session, config }, (update) => {
+          // If user clicked "Stop", we ignore further updates from the server.
+          if (stopInitiated.current) return;
+          handleProgress(update)
       });
-    }, 1000);
+    } catch (e: any) {
+        setLogs(prev => [...prev, `[Fatal] Failed to start archiving process: ${e.message}`]);
+        setStatus('error');
+    }
   };
 
   /**
    * Stops the archiving process.
+   * NOTE: This is a client-side stop. The server process might continue running
+   * until it completes or times out. A more robust implementation would involve
+   * a separate server action to signal the running process to terminate.
    */
   const stopArchiving = () => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
+    stopInitiated.current = true;
     setStatus('stopped');
-    setLogs(prev => [...prev, 'Process stopped by user.']);
+    setLogs(prev => [...prev, 'Process stopped by user. Further updates will be ignored.']);
   };
 
   /**
@@ -136,7 +162,7 @@ export default function ExecuteCard({ disabled, config, status, setStatus, progr
         </div>
       </CardContent>
       <CardFooter className="gap-4">
-        <Button onClick={startArchiving} disabled={disabled || status === 'running'} className="w-full"><Play /> Start Archiving</Button>
+        <Button onClick={handleStartArchiving} disabled={disabled || status === 'running'} className="w-full"><Play /> Start Archiving</Button>
         <Button onClick={stopArchiving} disabled={status !== 'running'} variant="destructive" className="w-full"><StopCircle /> Stop Process</Button>
       </CardFooter>
     </Card>
