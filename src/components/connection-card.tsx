@@ -48,7 +48,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       if (savedSession) {
           setSession(savedSession);
           // Try to auto-connect if session exists
-          runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
+          handleConnect(parseInt(savedApiId), savedApiHash, savedSession);
       }
     }
   }, []);
@@ -72,8 +72,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         if (response.session) {
           localStorage.setItem(SESSION_STORAGE_KEY, response.session);
         }
-        localStorage.setItem(API_ID_KEY, apiId);
-        localStorage.setItem(API_HASH_KEY, apiHash);
+        // Save API ID and Hash only on successful connection
+        if (payload.apiId && payload.apiHash) {
+            localStorage.setItem(API_ID_KEY, payload.apiId.toString());
+            localStorage.setItem(API_HASH_KEY, payload.apiHash);
+        }
         if(response.phoneNumber){
             setUserPhoneDisplay(response.phoneNumber);
         }
@@ -102,7 +105,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       if (logs[logs.length - 1] !== errorText) {
           setLogs(prev => [...prev, errorText]);
       }
-      setErrorMessage(errorText);
+      setErrorMessage("An unexpected error occurred. Check logs.");
       setStatus('error');
       setLoginStep('credentials');
       setSession('');
@@ -112,15 +115,18 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
   }
 
-  const handleConnect = async () => {
-    if (!apiId || !apiHash) {
+  const handleConnect = async (apiIdParam?: number, apiHashParam?: string, sessionParam?: string) => {
+    const currentApiId = apiIdParam ? apiIdParam.toString() : apiId;
+    const currentApiHash = apiHashParam || apiHash;
+    
+    if (!currentApiId || !currentApiHash) {
       const errorText = '[Error] API ID and API Hash are required.';
       setLogs(prev => [...prev, errorText]);
       setErrorMessage(errorText);
       return;
     }
     setLogs(prev => [...prev, 'Attempting to connect...']);
-    runConnect({ apiId: parseInt(apiId), apiHash, session });
+    runConnect({ apiId: parseInt(currentApiId), apiHash: currentApiHash, session: sessionParam || session });
   };
 
   const handlePhoneSubmit = async () => {
@@ -177,7 +183,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
     switch (status) {
       case 'connected':
-        return <><Wifi className="text-green-500" /> Status: Connected as {userPhoneDisplay}</>;
+        return <><Wifi className="text-green-500" /> Status: Connected {userPhoneDisplay ? `as ${userPhoneDisplay}`: ''}</>;
       case 'connecting':
          let message = 'Connecting...';
          if (loginStep === 'phone') message = 'Awaiting Phone Number...';
@@ -238,7 +244,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
+        {loginStep === 'credentials' && <Button onClick={() => handleConnect()} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
         {loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isInputDisabled}>Submit Phone</Button>}
         {loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isInputDisabled}>Submit Code</Button>}
         {loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isInputDisabled}>Submit Password</Button>}

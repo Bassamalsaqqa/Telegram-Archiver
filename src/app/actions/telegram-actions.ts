@@ -94,7 +94,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
             return { step: 'password' as const, session: currentSession, error: 'Invalid password. Please try again.' };
         }
         if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
-            return { step: 'phone' as const, session: '', error: 'Invalid phone number. Please try again.' };
+            return { step: 'credentials' as const, session: '', error: 'Invalid phone number. Please try again.' };
         }
         if (errorMessage.includes('API_ID_INVALID') || errorMessage.includes('API_HASH_INVALID')) {
             return { step: 'credentials' as const, session: '', error: 'Invalid API ID or Hash.' };
@@ -102,5 +102,10 @@ export async function connect(input: z.infer<typeof InputSchema>) {
         
         // For any other unexpected errors, return a generic error message
         return { step: 'credentials' as const, session: '', error: `An unexpected error occurred: ${errorMessage}` };
+    } finally {
+        // Ensure client is disconnected if not fully authorized
+        if (client.connected && !await client.isUserAuthorized()) {
+            await client.disconnect();
+        }
     }
 }
