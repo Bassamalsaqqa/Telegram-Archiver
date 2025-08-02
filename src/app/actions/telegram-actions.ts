@@ -18,6 +18,7 @@ const InputSchema = z.object({
   phoneNumber: z.string().optional(),
   phoneCode: z.string().optional(),
   password: z.string().optional(),
+  forceSMS: z.boolean().optional(),
 });
 
 export async function connect(input: z.infer<typeof InputSchema>): Promise<ConnectResponse> {
@@ -29,7 +30,7 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
     return { step: 'credentials', session: '', error: 'Invalid input.' };
   }
 
-  const { apiId, apiHash, session, phoneNumber, phoneCode, password } = validatedInput.data;
+  const { apiId, apiHash, session, phoneNumber, phoneCode, password, forceSMS } = validatedInput.data;
 
   let stringSession: StringSession;
   try {
@@ -45,19 +46,21 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
 
   const sessionSnapshot = client.session.save() ?? '';
 
-  // Pre-validate input before starting Telegram login flow
   if (!phoneNumber) {
     return { step: 'phone', session: sessionSnapshot };
-  }
-
-  if (!phoneCode) {
-    return { step: 'code', session: sessionSnapshot };
   }
 
   try {
     await client.start({
       phoneNumber: async (): Promise<string> => phoneNumber,
-      phoneCode: async (): Promise<string> => phoneCode,
+      phoneCode: async (isCodeViaApp?: boolean): Promise<string> => {
+        console.log(`[DEBUG] Code requested; delivery method = ${isCodeViaApp ? 'App' : 'SMS'}`);
+        if (!phoneCode) {
+          // This should be handled by the frontend, but as a fallback:
+          throw new Error('PHONE_CODE_EMPTY');
+        }
+        return phoneCode;
+      },
       password: async (): Promise<string> => {
         if (!password) {
           throw new Error('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED');
@@ -68,6 +71,7 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
         console.error('Telegram interactive error:', err.message);
         throw err;
       },
+      forceSMS: forceSMS ?? false,
     });
 
     const me = await client.getMe();
@@ -86,8 +90,12 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
     if (client.connected) {
       await client.disconnect();
     }
+    
+    // Specific error handling for empty phoneCode before it gets to other checks
+    if (!phoneCode && !msg.includes('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED')) {
+      return { step: 'code', session: currentSession };
+    }
 
-    // Error mapping
     if (msg.includes('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED')) {
       return { step: 'password', session: currentSession, error: '2FA password required.' };
     }

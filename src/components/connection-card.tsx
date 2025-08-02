@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { LogIn, LogOut, Wifi, WifiOff, LoaderCircle } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { LogIn, LogOut, Wifi, WifiOff, LoaderCircle, MessageSquareWarning } from 'lucide-react';
 import type { ConnectionStatus } from '@/app/page';
 import { connect } from '@/app/actions/telegram-actions';
 
@@ -33,6 +34,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const [session, setSession] = useState('');
   const [phoneCode, setPhoneCode] = useState('');
   const [password, setPassword] = useState('');
+  const [forceSMS, setForceSMS] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [userPhoneDisplay, setUserPhoneDisplay] = useState('');
@@ -137,7 +139,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       return;
     }
     setLogs(prev => [...prev, 'Phone number submitted. Requesting code...']);
-    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber });
+    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, forceSMS });
   };
   
   const handleCodeSubmit = async () => {
@@ -220,9 +222,18 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
               </>
             )}
             {loginStep === 'phone' && (
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
-                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isInputDisabled} />
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone Number</Label>
+                  <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isInputDisabled} />
+                </div>
+                <div className="flex items-center space-x-2">
+                  <Switch id="forceSMS" checked={forceSMS} onCheckedChange={setForceSMS} disabled={isInputDisabled} />
+                  <Label htmlFor="forceSMS" className="flex items-center gap-2">
+                    <MessageSquareWarning className="text-muted-foreground"/>
+                    Force code via SMS
+                  </Label>
+                </div>
               </div>
             )}
             {loginStep === 'code' && (
