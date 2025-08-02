@@ -1,0 +1,80 @@
+"use client";
+
+import React, { useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { ChevronsUpDown, DownloadCloud, Replace } from 'lucide-react';
+import type { JobConfig } from '@/app/page';
+import { Button } from '@/components/ui/button';
+
+interface PerformanceCardProps {
+  config: JobConfig;
+  setConfig: Dispatch<SetStateAction<JobConfig>>;
+  disabled: boolean;
+}
+
+export default function PerformanceCard({ config, setConfig, disabled }: PerformanceCardProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  
+  return (
+    <Card className={disabled ? 'opacity-50 pointer-events-none' : ''}>
+      <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>Performance & Advanced</CardTitle>
+              <CardDescription>Fine-tune the download process.</CardDescription>
+            </div>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm">
+                <ChevronsUpDown className="h-4 w-4" />
+                <span className="sr-only">Toggle</span>
+              </Button>
+            </CollapsibleTrigger>
+          </div>
+        </CardHeader>
+        <CollapsibleContent>
+          <CardContent className="space-y-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <DownloadCloud className="text-muted-foreground" />
+                <Label htmlFor="concurrency">Concurrent Downloads: <span className="font-bold text-primary">{config.concurrency}</span></Label>
+              </div>
+              <Slider
+                id="concurrency"
+                min={1}
+                max={10}
+                step={1}
+                value={[config.concurrency]}
+                onValueChange={(value) => setConfig(p => ({ ...p, concurrency: value[0] }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                 <DownloadCloud className="text-muted-foreground" />
+                <Label htmlFor="speedLimit">Download Speed Limit (KB/s)</Label>
+              </div>
+              <Input
+                id="speedLimit"
+                type="number"
+                placeholder="0 for unlimited"
+                value={config.speedLimitKb}
+                onChange={(e) => setConfig(p => ({...p, speedLimitKb: Number(e.target.value)}))}
+              />
+            </div>
+            <div className="flex items-center space-x-2 pt-2">
+              <Replace className="text-muted-foreground" />
+              <Switch id="overwrite" checked={config.overwrite} onCheckedChange={(checked) => setConfig(p => ({...p, overwrite: checked}))} />
+              <Label htmlFor="overwrite">Overwrite Existing Files</Label>
+            </div>
+          </CardContent>
+        </CollapsibleContent>
+      </Collapsible>
+    </Card>
+  );
+}
