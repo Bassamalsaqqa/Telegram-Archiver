@@ -38,7 +38,6 @@ export async function connect(input: z.infer<typeof InputSchema>) {
                 return password;
             },
             onError: (err) => {
-                // This is crucial to properly handle login errors
                 throw err;
             },
         });
@@ -62,7 +61,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
             if(client.connected){
                 await client.disconnect();
             }
-            return { step: 'phone' as const, session: '' };
+            return { step: 'phone' as const, session: '', error: 'Invalid phone number. Please try again.' };
         }
         if (errorMessage.includes('API_ID_INVALID') || errorMessage.includes('API_HASH_INVALID')) {
             if(client.connected){

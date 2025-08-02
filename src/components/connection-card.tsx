@@ -23,6 +23,8 @@ interface ConnectionCardProps {
 }
 
 const SESSION_STORAGE_KEY = 'telegram_session';
+const API_ID_KEY = 'telegram_api_id';
+const API_HASH_KEY = 'telegram_api_hash';
 
 export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, logs, setLogs }: ConnectionCardProps) {
   const [loginStep, setLoginStep] = useState<LoginStep>('credentials');
@@ -32,44 +34,53 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const [phoneCode, setPhoneCode] = useState('');
   const [password, setPassword] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    // Attempt to load session from localStorage on initial component mount
     const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (savedSession) {
+    const savedApiId = localStorage.getItem(API_ID_KEY);
+    const savedApiHash = localStorage.getItem(API_HASH_KEY);
+    if (savedSession && savedApiId && savedApiHash) {
       setSession(savedSession);
+      setApiId(savedApiId);
+      setApiHash(savedApiHash);
+      // Optional: auto-connect if session exists
+      // runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
     }
   }, []);
 
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
     setStatus('connecting');
+    setErrorMessage('');
     
     try {
       const response = await connect(payload);
       
       if (response.session) {
         setSession(response.session);
-        // Persist session on successful steps
-        if (response.step === 'connected') {
-          localStorage.setItem(SESSION_STORAGE_KEY, response.session);
-        }
       }
       
       if (response.step === 'connected') {
         setStatus('connected');
         setLoginStep('connected');
+        localStorage.setItem(SESSION_STORAGE_KEY, response.session);
+        localStorage.setItem(API_ID_KEY, apiId);
+        localStorage.setItem(API_HASH_KEY, apiHash);
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
-        setStatus('connecting'); 
+        setStatus(response.step === 'credentials' ? 'disconnected' : 'connecting'); 
         let logMessage = '';
-        if (response.step === 'phone') logMessage = 'Please enter your phone number.';
+        if (response.step === 'phone') logMessage = response.error || 'Please enter your phone number.';
         else if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
         else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
-        else if (response.error) logMessage = `[Error] ${response.error}`;
+        else if (response.step === 'credentials') logMessage = `[Error] ${response.error}`;
         
         if (logMessage && logs[logs.length-1] !== logMessage) {
             setLogs(prev => [...prev, logMessage]);
+        }
+        if (response.error) {
+             setErrorMessage(response.error);
         }
         setLoginStep(response.step);
       }
@@ -79,7 +90,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       setLoginStep('credentials');
       setSession('');
       localStorage.removeItem(SESSION_STORAGE_KEY);
-      setLogs(prev => [...prev, `[Error] An unexpected error occurred: ${e.message}`]);
+      const errorText = `[Error] An unexpected error occurred: ${e.message}`;
+      setLogs(prev => [...prev, errorText]);
+      setErrorMessage('An unexpected error occurred. Check console for details.');
     } finally {
       setIsProcessing(false);
     }
@@ -87,7 +100,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const handleConnect = async () => {
     if (!apiId || !apiHash) {
-      setLogs(prev => [...prev, '[Error] API ID and API Hash are required.']);
+      const errorText = '[Error] API ID and API Hash are required.';
+      setLogs(prev => [...prev, errorText]);
+      setErrorMessage(errorText);
       return;
     }
     setLogs(prev => [...prev, 'Attempting to connect...']);
@@ -96,7 +111,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const handlePhoneSubmit = async () => {
     if (!phoneNumber) {
-      setLogs(prev => [...prev, '[Error] Phone number is required.']);
+      const errorText = '[Error] Phone number is required.';
+      setLogs(prev => [...prev, errorText]);
+      setErrorMessage(errorText);
       return;
     }
     setLogs(prev => [...prev, 'Phone number submitted. Requesting code...']);
@@ -105,7 +122,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   
   const handleCodeSubmit = async () => {
     if(!phoneCode) {
-        setLogs(prev => [...prev, '[Error] Verification code is required.']);
+        const errorText = '[Error] Verification code is required.';
+        setLogs(prev => [...prev, errorText]);
+        setErrorMessage(errorText);
         return;
     }
     setLogs(prev => [...prev, 'Verification code submitted.']);
@@ -114,7 +133,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const handlePasswordSubmit = async () => {
     if(!password){
-        setLogs(prev => [...prev, '[Error] Password is required.']);
+        const errorText = '[Error] Password is required.';
+        setLogs(prev => [...prev, errorText]);
+        setErrorMessage(errorText);
         return;
     }
     setLogs(prev => [...prev, 'Password submitted.']);
@@ -131,7 +152,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     setPassword('');
     setLoginStep('credentials');
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    localStorage.removeItem(API_ID_KEY);
+    localStorage.removeItem(API_HASH_KEY);
     setLogs(['Successfully logged out.']);
+    setErrorMessage('');
   };
   
   const isInputDisabled = isProcessing;
@@ -163,6 +187,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         <CardDescription>Enter your Telegram API credentials to connect.</CardDescription>
       </CardHeader>
       <CardContent className="flex-grow space-y-4">
+        {errorMessage && <p className="text-sm text-destructive">{errorMessage}</p>}
         {loginStep !== 'connected' && (
           <>
             {(loginStep === 'credentials') && (
