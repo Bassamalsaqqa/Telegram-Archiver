@@ -31,18 +31,21 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
-    setStatus('connecting');
+    // Don't set status to "connecting" unless we are at the initial step
+    if (loginStep === 'credentials') {
+        setStatus('connecting');
+    }
+    
     try {
       const response = await connect(payload);
       setSession(response.session || '');
+      setLoginStep(response.step);
 
       if (response.step === 'connected') {
         setStatus('connected');
-        setLoginStep('connected'); 
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
         setStatus('connecting'); // It's still a 'connecting' process, but user input is needed
-        setLoginStep(response.step);
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
         if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
@@ -52,6 +55,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     } catch (e: any) {
       console.error(e);
       setStatus('error');
+      setLoginStep('credentials'); // Reset on error
       setLogs(prev => [...prev, `[Error] ${e.message}`]);
     } finally {
       setIsProcessing(false);
@@ -126,6 +130,8 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
   };
 
+  const isInputDisabled = isProcessing;
+
   return (
     <Card className="h-full flex flex-col">
       <CardHeader>
@@ -139,30 +145,30 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
               <>
                 <div className="space-y-2">
                   <Label htmlFor="apiId">API ID</Label>
-                  <Input id="apiId" placeholder="Your Telegram API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={isProcessing} />
+                  <Input id="apiId" placeholder="Your Telegram API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={isInputDisabled} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="apiHash">API Hash</Label>
-                  <Input id="apiHash" type="password" placeholder="Your Telegram API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={isProcessing} />
+                  <Input id="apiHash" type="password" placeholder="Your Telegram API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={isInputDisabled} />
                 </div>
               </>
             )}
             {loginStep === 'phone' && (
               <div className="space-y-2">
                 <Label htmlFor="phone">Phone Number</Label>
-                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isProcessing} />
+                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isInputDisabled} />
               </div>
             )}
             {loginStep === 'code' && (
               <div className="space-y-2">
                 <Label htmlFor="code">Verification Code</Label>
-                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} disabled={isProcessing}/>
+                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} disabled={isInputDisabled}/>
               </div>
             )}
             {loginStep === 'password' && (
               <div className="space-y-2">
                 <Label htmlFor="password">2FA Password</Label>
-                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} disabled={isProcessing}/>
+                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} disabled={isInputDisabled}/>
               </div>
             )}
           </>
@@ -172,11 +178,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isProcessing}><LogIn /> Connect</Button>}
-        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isProcessing}>Submit Phone</Button>}
-        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isProcessing}>Submit Code</Button>}
-        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isProcessing}>Submit Password</Button>}
-        {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full" disabled={isProcessing}><LogOut /> Logout</Button>}
+        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
+        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isInputDisabled}>Submit Phone</Button>}
+        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isInputDisabled}>Submit Code</Button>}
+        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isInputDisabled}>Submit Password</Button>}
+        {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full" disabled={isInputDisabled}><LogOut /> Logout</Button>}
       </CardFooter>
     </Card>
   );
