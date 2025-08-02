@@ -4,7 +4,9 @@
 import { TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { z } from 'zod';
-import type { JobConfig } from '@/app/page';
+import type { Api } from 'telegram';
+import fs from 'fs/promises';
+import path from 'path';
 
 /**
  * Zod schema for validating the input to the `startArchiving` server action.
@@ -34,10 +36,26 @@ const InputSchema = z.object({
 const runningProcesses = new Map<string, boolean>();
 
 /**
+ * Checks if a given message contains a media type that the user has selected for download.
+ * @param message - The Telegram message object.
+ * @param mediaTypes - The user's selected media types from the job configuration.
+ * @returns A string representing the type of media found, or null if no selected media is present.
+ */
+function getSelectedMediaType(message: Api.Message, mediaTypes: z.infer<typeof InputSchema>['config']['mediaTypes']): string | null {
+    if (mediaTypes.photos && message.photo) return 'Photo';
+    if (mediaTypes.videos && message.video) return 'Video';
+    if (mediaTypes.documents && message.document) return 'Document';
+    if (mediaTypes.audio && message.audio) return 'Audio';
+    return null;
+}
+
+/**
  * Starts the media archiving process based on the provided job configuration.
+ * This server action connects to Telegram, iterates through messages, downloads selected media types,
+ * and saves them to the server's filesystem along with their corresponding text captions.
  *
  * NOTE: This is a long-running server action. It collects log messages and returns
- * them all at once upon completion. It does not currently support real-time streaming.
+ * them all at once upon completion.
  *
  * @param input - The input containing the session string and job configuration.
  * @returns A promise that resolves to an array of log messages.
@@ -62,8 +80,6 @@ export async function startArchiving(
     return logs;
   }
 
-  // NOTE: The API ID and Hash are not strictly needed here as they are embedded
-  // in the session string, but the library requires placeholder values.
   const client = new TelegramClient(new StringSession(session), 12345, 'abcdef', {});
 
   try {
@@ -77,52 +93,74 @@ export async function startArchiving(
       return logs;
     }
 
+    logs.push(`Verifying destination path: ${config.destinationPath}`);
+    await fs.mkdir(config.destinationPath, { recursive: true });
+
     logs.push(`Fetching channel: ${config.channelId}`);
     const channel = await client.getEntity(config.channelId);
 
     logs.push('Starting to iterate through messages...');
 
-    // This is a placeholder. A real implementation would iterate through all messages,
-    // handling pagination, respecting date ranges, etc.
     const messages = await client.getMessages(channel, {
-      limit: 100,
+      limit: 100, // TODO: Implement full pagination
+      // NOTE: The library does not currently support date range filters directly
+      // in getMessages. This would need to be handled by iterating and checking timestamps.
     });
 
     const totalMessages = messages.length;
     let processedMessages = 0;
     let filesDownloaded = 0;
+    let filesSkipped = 0;
 
     for (const message of messages) {
       processedMessages++;
-      let mediaFound = false;
+      const mediaType = getSelectedMediaType(message, config.mediaTypes);
 
-      // Check if the message contains media and if its type is selected.
-      if (message.media) {
-        if (config.mediaTypes.photos && message.photo) {
-          logs.push(`[Photo] Found in message ${message.id}. (Simulating download)`);
-          mediaFound = true;
-        } else if (config.mediaTypes.videos && message.video) {
-          logs.push(`[Video] Found in message ${message.id}. (Simulating download)`);
-          mediaFound = true;
-        } else if (config.mediaTypes.documents && message.document) {
-          logs.push(`[Document] Found in message ${message.id}. (Simulating download)`);
-          mediaFound = true;
-        } else if (config.mediaTypes.audio && message.audio) {
-          logs.push(`[Audio] Found in message ${message.id}. (Simulating download)`);
-          mediaFound = true;
+      if (message.media && mediaType) {
+        // The library provides attributes like `document.attributes` which can be used
+        // to get the original filename. We'll fall back to the message ID if not available.
+        const fileNameAttr = (message.document as Api.Document)?.attributes.find(
+          (attr): attr is Api.DocumentAttributeFilename => attr instanceof Api.DocumentAttributeFilename
+        );
+        const baseFileName = fileNameAttr?.fileName ?? `${message.id}`;
+        const mediaFilePath = path.join(config.destinationPath, baseFileName);
+        const metaFilePath = path.join(config.destinationPath, `${path.parse(baseFileName).name}.txt`);
+
+        if (!config.overwrite) {
+          try {
+            await fs.access(mediaFilePath);
+            logs.push(`[Skip] File already exists: ${baseFileName}`);
+            filesSkipped++;
+            continue;
+          } catch (e) {
+            // File does not exist, proceed to download.
+          }
         }
-      }
+        
+        logs.push(`[${mediaType}] Found in message ${message.id}. Downloading ${baseFileName}...`);
 
-      if (mediaFound) {
-        filesDownloaded++;
-        // TODO: Implement actual file download logic here using `client.downloadMedia`.
-        // This includes saving the file to `config.destinationPath` and saving
-        // `message.text` to a corresponding .txt file.
-        await new Promise((resolve) => setTimeout(resolve, 500)); // Simulate download time
+        // Download the actual media file
+        const fileBuffer = await client.downloadMedia(message, {
+            // progressCallback can be used in the future for real-time progress
+        });
+
+        if (fileBuffer) {
+            await fs.writeFile(mediaFilePath, fileBuffer);
+
+            // Save the message text as a companion .txt file
+            if (message.text) {
+                await fs.writeFile(metaFilePath, message.text);
+            }
+            filesDownloaded++;
+        }
       }
     }
 
-    logs.push(`Processed ${totalMessages} messages. Found and "downloaded" ${filesDownloaded} files.`);
+    logs.push(`--- Archive Summary ---`);
+    logs.push(`Processed ${totalMessages} messages.`);
+    logs.push(`Downloaded ${filesDownloaded} new files.`);
+    logs.push(`Skipped ${filesSkipped} existing files.`);
+    logs.push('-----------------------');
     logs.push('Archiving process finished successfully.');
   } catch (err: any) {
     const errorMsg = `An error occurred during archiving: ${err.message}`;
