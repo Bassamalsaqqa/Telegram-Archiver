@@ -24,6 +24,7 @@ const InputSchema = z.object({
 
 export async function connect(input: z.infer<typeof InputSchema>): Promise<ConnectResponse> {
     console.log('--- connect Server Action Called ---');
+    console.log(`Current Time (Server): ${new Date().toISOString()}`);
     console.log('Received payload:', {
         apiId: input.apiId,
         apiHash: input.apiHash ? '[REDACTED]' : undefined,
@@ -42,88 +43,88 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
 
     const { apiId, apiHash, session, phoneNumber, phoneCode, password } = validatedInput.data;
 
-    // Always create a new StringSession from the provided session string
-    // This is crucial for stateless serverless functions
     const stringSession = new StringSession(session || "");
     const client = new TelegramClient(stringSession, apiId, apiHash, {
         connectionRetries: 5,
     });
 
     try {
+        console.log('Attempting client.start()...');
         await client.start({
             phoneNumber: async () => {
-                console.log('client.start() needs phone number.');
+                console.log('client.start() callback: Asking for phone number.');
                 if (!phoneNumber) {
-                    throw new Error('TELEGRAM_ACTION_PHONE_NEEDED'); // Distinct error
+                    throw new Error('TELEGRAM_ACTION_PHONE_NEEDED'); // Frontend needs to provide this
                 }
-                console.log('Providing phone number to client.start().');
+                console.log('client.start() callback: Providing phone number.');
                 return phoneNumber;
             },
             phoneCode: async () => {
-                console.log('client.start() needs phone code.');
+                console.log('client.start() callback: Asking for phone code.');
                 if (!phoneCode) {
-                    throw new Error('TELEGRAM_ACTION_PHONE_CODE_NEEDED'); // Distinct error
+                    throw new Error('TELEGRAM_ACTION_PHONE_CODE_NEEDED'); // Frontend needs to provide this
                 }
-                console.log('Providing phone code to client.start().');
+                console.log('client.start() callback: Providing phone code.');
                 return phoneCode;
             },
             password: async () => {
-                console.log('client.start() needs 2FA password.');
+                console.log('client.start() callback: Asking for 2FA password.');
                 if (!password) {
-                    throw new Error('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED'); // Distinct error
+                    throw new Error('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED'); // Frontend needs to provide this
                 }
-                console.log('Providing 2FA password to client.start().');
+                console.log('client.start() callback: Providing 2FA password.');
                 return password;
             },
             onError: (err) => {
-                console.error('Error within client.start() interactive flow:', err.message, err);
-                throw err; // Re-throw to be caught by the outer try-catch
+                console.error('Error within client.start() interactive flow (onError callback):', err.message, err);
+                throw err;
             },
         });
 
-        // If client.start() completes without throwing, it means the user is authorized.
+        console.log('client.start() completed successfully. User is authorized.');
         const me = await client.getMe();
-        // Safely access phone number. 'me' can be null or undefined.
         const userPhone = (me && 'phone' in me) ? (me as any).phone : undefined;
 
-        // Safely get session string. `client.session.save()` can return void.
         const finalSession = client.session.save();
+        const sessionString: string = typeof finalSession === 'string' ? finalSession : '';
 
-        console.log('Client successfully connected and authorized. Returning "connected" step.');
+        console.log('Returning "connected" step.');
         return {
             step: 'connected',
-            session: finalSession || '',
+            session: sessionString,
             phoneNumber: userPhone
         };
 
     } catch (err: any) {
         const errorMessage = err.message || 'Unknown error';
-        console.error('Caught error in Telegram connection server action:', errorMessage, err);
+        console.error('Caught error in Telegram connection server action (main catch block):');
+        console.error('Error Message:', errorMessage);
+        console.error('Full Error Object:', err);
 
-        // Disconnect immediately on error to avoid lingering connections,
-        // unless it's an expected intermediate step.
-        if (client.connected) {
-            console.log('Client connected during error, attempting to disconnect.');
+        // Disconnect only if client is connected and not authorized (or if it's a hard error)
+        if (client.connected && !(await client.isUserAuthorized())) {
+            console.log('Client connected but not authorized/error state, attempting to disconnect.');
             await client.disconnect();
         }
 
-        // Safely get session string even in case of error.
-        const currentSession = client.session.save();
-        
-        // Map errors to frontend steps
+        const currentSessionResult = client.session.save();
+        const currentSession: string = typeof currentSessionResult === 'string' ? currentSessionResult : '';
+
+        // Prioritize custom errors indicating next input needed
         if (errorMessage.includes('TELEGRAM_ACTION_PHONE_NEEDED')) {
-            console.log('Returning step: phone (client needs phone number).');
+            console.log('Returning step: phone (requested by action, input not provided).');
             return { step: 'phone', session: currentSession };
         }
         if (errorMessage.includes('TELEGRAM_ACTION_PHONE_CODE_NEEDED')) {
-            console.log('Returning step: code (client needs verification code).');
+            console.log('Returning step: code (requested by action, input not provided).');
             return { step: 'code', session: currentSession };
         }
         if (errorMessage.includes('TELEGRAM_ACTION_SESSION_PASSWORD_NEEDED')) {
-            console.log('Returning step: password', '(client needs 2FA password).');
+            console.log('Returning step: password (requested by action, input not provided).');
             return { step: 'password', session: currentSession };
         }
-        // Specific gramjs errors
+
+        // Handle specific gramjs or Telegram API errors based on message
         if (errorMessage.includes('PHONE_CODE_EMPTY') || errorMessage.includes('PHONE_CODE_INVALID')) {
             console.log('Returning step: code (invalid verification code).');
             return { step: 'code', session: currentSession, error: 'Invalid verification code. Please try again.' };
@@ -132,7 +133,7 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
             console.log('Returning step: password (invalid 2FA password).');
             return { step: 'password', session: currentSession, error: 'Invalid password. Please try again.' };
         }
-        if (errorMessage.includes('AuthKeyUnregisteredError') || errorMessage.includes('USER_DEACTIVATED')) {
+        if (errorMessage.includes('AuthKeyUnregisteredError') || errorMessage.includes('USER_DEACTIVATED') || errorMessage.includes('AUTH_KEY_UNREGISTERED')) {
             console.log('Returning step: credentials (session expired or user deactivated).');
             return { step: 'credentials', session: '', error: 'Session expired or user deactivated. Please log in again.' };
         }
@@ -144,15 +145,20 @@ export async function connect(input: z.infer<typeof InputSchema>): Promise<Conne
             console.log('Returning step: credentials (invalid API ID or blocked/flooded).');
             return { step: 'credentials', session: '', error: 'Invalid API ID or it has been blocked/flooded. Please check your credentials.' };
         }
-        if (errorMessage.includes('TIMEOUT') || errorMessage.includes('NETWORK_ERROR') || errorMessage.includes('socket hung up')) {
+        if (errorMessage.includes('FLOOD_WAIT_')) {
+            const match = errorMessage.match(/FLOOD_WAIT_(\d+)/);
+            const waitTime = match ? parseInt(match[1]) : 'some';
+            console.log(`Returning step: credentials (flood wait error for ${waitTime}s).`);
+            return { step: 'credentials', session: currentSession, error: `Too many requests. Please wait ${waitTime} seconds before trying again.` };
+        }
+        if (errorMessage.includes('Timeout') || errorMessage.includes('NETWORK_ERROR') || errorMessage.includes('socket hung up') || errorMessage.includes('ETIMEDOUT') || errorMessage.includes('EAI_AGAIN')) {
             console.log('Returning step: credentials (network issue or Telegram servers unreachable).');
             return { step: 'credentials', session: currentSession, error: 'Network issue or Telegram servers unreachable. Please check your connection and try again.' };
         }
 
-        // Fallback for any other unexpected errors
-        console.error('Unhandled error. Returning generic error to frontend.');
-        return { step: 'credentials', session: '', error: `An unexpected server error occurred: ${errorMessage}. Please check server logs.` };
-    } finally {
-        // No additional disconnection logic needed here, as it's handled in the catch block.
+        // Generic fallback for any other unexpected errors from Telegram API or gramjs
+        console.error('Unhandled Telegram API error or unexpected issue. Returning generic error to frontend.');
+        return { step: 'credentials', session: '', error: `An unexpected Telegram API error occurred: ${errorMessage}. Please check server logs for details.` };
+
     }
 }
