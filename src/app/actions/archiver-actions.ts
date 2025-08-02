@@ -34,9 +34,6 @@ const InputSchema = z.object({
   }),
 });
 
-// A Map to keep track of running archiving processes for each session.
-const runningProcesses = new Map<string, boolean>();
-
 /**
  * Checks if a given message contains a media type that the user has selected for download.
  * @param message - The Telegram message object.
@@ -130,11 +127,6 @@ export async function startArchiving(
   }
 
   const { session, apiId, apiHash, config } = validatedInput.data;
-
-  if (runningProcesses.get(session)) {
-    logs.push('[Error] An archiving process is already running for this session.');
-    return logs;
-  }
   
   const client = new TelegramClient(new StringSession(session), apiId, apiHash, {
       connectionRetries: 5,
@@ -142,7 +134,6 @@ export async function startArchiving(
 
 
   try {
-    runningProcesses.set(session, true);
     logs.push('Connecting to Telegram...');
 
     await client.connect();
@@ -230,7 +221,6 @@ export async function startArchiving(
     if (client.connected) {
       await client.disconnect();
     }
-    runningProcesses.delete(session);
     logs.push('Process finished and disconnected.');
   }
 
