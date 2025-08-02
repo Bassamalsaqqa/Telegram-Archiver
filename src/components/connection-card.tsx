@@ -32,13 +32,13 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
     // Don't set status to "connecting" unless we are at the initial step
-    if (loginStep === 'credentials') {
+    if (loginStep === 'credentials' && !payload.session) {
         setStatus('connecting');
     }
     
     try {
       const response = await connect(payload);
-      setSession(response.session || '');
+      setSession(response.session || session); // Persist session through steps
       setLoginStep(response.step);
 
       if (response.step === 'connected') {
@@ -48,7 +48,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         setStatus('connecting'); // It's still a 'connecting' process, but user input is needed
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
-        if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
+        if (response.step === 'code') logMessage = 'A verification code has been sent. Please enter it.';
         if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
         setLogs(prev => [...prev, logMessage]);
       }
@@ -56,6 +56,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       console.error(e);
       setStatus('error');
       setLoginStep('credentials'); // Reset on error
+      setSession(''); // Clear session on error
       setLogs(prev => [...prev, `[Error] ${e.message}`]);
     } finally {
       setIsProcessing(false);
@@ -95,7 +96,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         return;
     }
     setLogs(prev => [...prev, 'Password submitted.']);
-    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode, password });
+    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, password });
   }
 
   const handleLogout = () => {
@@ -109,9 +110,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     setLoginStep('credentials');
     setLogs(['Successfully logged out.']);
   };
+  
+  const isInputDisabled = isProcessing;
 
   const getStatusIndicator = () => {
-    if (isProcessing) {
+    if (isProcessing && (status === 'connecting' || status === 'connected')) {
       return <><LoaderCircle className="animate-spin" /> Status: Connecting...</>;
     }
     switch (status) {
@@ -130,7 +133,6 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
   };
 
-  const isInputDisabled = isProcessing;
 
   return (
     <Card className="h-full flex flex-col">
@@ -139,7 +141,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         <CardDescription>Enter your Telegram API credentials to connect.</CardDescription>
       </CardHeader>
       <CardContent className="flex-grow space-y-4">
-        {status !== 'connected' && (
+        {loginStep !== 'connected' && (
           <>
             {(loginStep === 'credentials') && (
               <>
@@ -178,11 +180,11 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
-        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isInputDisabled}>Submit Phone</Button>}
-        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isInputDisabled}>Submit Code</Button>}
-        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isInputDisabled}>Submit Password</Button>}
-        {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full" disabled={isInputDisabled}><LogOut /> Logout</Button>}
+        {loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isInputDisabled}><LogIn /> Connect</Button>}
+        {loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isInputDisabled}>Submit Phone</Button>}
+        {loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isInputDisabled}>Submit Code</Button>}
+        {loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isInputDisabled}>Submit Password</Button>}
+        {loginStep === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full" disabled={isProcessing}><LogOut /> Logout</Button>}
       </CardFooter>
     </Card>
   );

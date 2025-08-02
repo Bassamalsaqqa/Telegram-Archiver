@@ -13,80 +13,59 @@ const InputSchema = z.object({
     password: z.string().optional(),
 });
 
-// A global variable to hold the client and phoneCodeHash
-const state: {
-    client?: TelegramClient,
-    phoneCodeHash?: string
-} = {};
-
 export async function connect(input: z.infer<typeof InputSchema>) {
     const validatedInput = InputSchema.parse(input);
     const { apiId, apiHash, session, phoneNumber, phoneCode, password } = validatedInput;
 
     const stringSession = new StringSession(session || "");
-    // Use existing client if it exists, otherwise create a new one
-    if (!state.client) {
-      state.client = new TelegramClient(stringSession, apiId, apiHash, {
-          connectionRetries: 5,
-      });
-    }
+    const client = new TelegramClient(stringSession, apiId, apiHash, {
+        connectionRetries: 5,
+    });
+    
+    // The .start() method will handle the entire connection and login flow.
+    // It will return the next step required from the user if the login is not complete.
+    try {
+        await client.start({
+            phoneNumber: async () => {
+                if (!phoneNumber) throw new Error("PHONE_NUMBER_NEEDED");
+                return phoneNumber;
+            },
+            phoneCode: async () => {
+                if (!phoneCode) throw new Error("PHONE_CODE_NEEDED");
+                return phoneCode;
+            },
+            password: async () => {
+                if (!password) throw new Error("PASSWORD_NEEDED");
+                return password;
+            },
+            onError: (err) => {
+                throw err;
+            },
+        });
+        
+        // If we get here, connection is successful
+        return { step: 'connected' as const, session: client.session.save() as string };
 
-    await state.client.connect();
-
-    if (await state.client.isUserAuthorized()) {
-        return { step: 'connected' as const, session: state.client.session.save() as string };
-    }
-
-    // Step 2: Phone number provided, send code
-    if (phoneNumber && !phoneCode && !password) {
-        try {
-            const result = await state.client.sendCode({
-                apiId,
-                apiHash,
-            }, phoneNumber);
-            state.phoneCodeHash = result.phoneCodeHash;
-            return { step: 'code' as const, session: state.client.session.save() as string };
-        } catch (err: any) {
-            // Sometimes the phone number is not accepted, we need to ask for it again
-             if (err.message.includes('PHONE_NUMBER_INVALID')) {
-                return { step: 'phone' as const, session: '' };
-            }
-            throw err;
+    } catch (err: any) {
+        if (err.message === 'PHONE_NUMBER_NEEDED') {
+            return { step: 'phone' as const, session: client.session.save() as string };
         }
-    }
-
-    // Step 3: Phone code provided, sign in
-    if (phoneNumber && phoneCode) {
-        try {
-            if (!state.phoneCodeHash) {
-                // This can happen if the server restarts. For simplicity, we ask for the phone again.
-                return { step: 'phone' as const, session: '' };
-            }
-            await state.client.signIn(phoneNumber, {
-                phoneCodeHash: state.phoneCodeHash,
-                phoneCode,
-            });
-            // This will throw SESSION_PASSWORD_NEEDED if 2FA is enabled
-            // or will complete the login.
-            return { step: 'connected' as const, session: state.client.session.save() as string };
-        } catch (err: any) {
-            if (err.errorMessage === "SESSION_PASSWORD_NEEDED") {
-                return { step: 'password' as const, session: state.client.session.save() as string };
-            }
-            throw err;
+        if (err.message === 'PHONE_CODE_NEEDED' || err.errorMessage === 'PHONE_CODE_INVALID') {
+            return { step: 'code' as const, session: client.session.save() as string };
         }
-    }
-
-    // Step 4: Password provided for 2FA
-    if (password) {
-        if (!state.client.session.save()) {
-            // Lost session, restart flow
-             return { step: 'phone' as const, session: '' };
+        if (err.message === 'PASSWORD_NEEDED' || err.errorMessage === 'SESSION_PASSWORD_NEEDED') {
+            return { step: 'password' as const, session: client.session.save() as string };
         }
-        await state.client.checkPassword(password);
-        return { step: 'connected' as const, session: state.client.session.save() as string };
-    }
+        // For other errors, like invalid phone number, let's reset the flow.
+        if (err.errorMessage === 'PHONE_NUMBER_INVALID') {
+            await client.disconnect();
+            return { step: 'phone' as const, session: '' };
+        }
 
-    // Step 1: Initial state, ask for phone
-    return { step: 'phone' as const, session: state.client.session.save() as string };
+        // Disconnect and rethrow for unknown errors
+        if(client.connected) {
+            await client.disconnect();
+        }
+        throw err;
+    }
 }
