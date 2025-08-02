@@ -190,6 +190,7 @@ export async function startArchiving(
   try {
     logs.push('Connecting to Telegram...');
     await client.connect();
+    logs.push('Connection successful.');
 
     if (!(await client.isUserAuthorized())) {
       logs.push('[Error] Session expired or invalid. Please reconnect.');
@@ -200,6 +201,7 @@ export async function startArchiving(
     try {
         logs.push(`Fetching channel: ${config.channelId}`);
         channel = await client.getEntity(config.channelId);
+        logs.push('Channel entity fetched successfully.');
     } catch (err: any) {
         const errorMsg = `Could not access channel "${config.channelId}". Please ensure the ID is correct and the channel is public or you are a member.`;
         console.error('GetEntity Error:', err);
@@ -218,11 +220,13 @@ export async function startArchiving(
     while (totalMessagesProcessed < maxMessages) {
         let messages;
         try {
+            logs.push(`Fetching batch of messages (offset ID: ${offsetId})...`);
             messages = await client.getMessages(channel, {
                 limit: 100,
                 offsetId: offsetId,
-                filter: new Api.InputMessagesFilterEmpty() // Use a generic filter
+                filter: new Api.InputMessagesFilterEmpty()
             });
+            logs.push(`Fetched ${messages.length} messages.`);
         } catch(err: any) {
             logs.push(`[Error] Failed to fetch a batch of messages: ${err.message}`);
             break;
@@ -238,13 +242,11 @@ export async function startArchiving(
             offsetId = message.id;
             const messageDate = new Date(message.date * 1000);
 
-            // Stop if message is older than the start date
             if (config.dates.start && messageDate < config.dates.start) {
                 logs.push(`Reached start date limit. Stopping at message ${message.id}.`);
-                totalMessagesProcessed = maxMessages; // Force outer loop to break
+                totalMessagesProcessed = maxMessages; 
                 break;
             }
-             // Skip if message is outside the date range
             if (config.dates.end && messageDate > config.dates.end) continue;
 
 
