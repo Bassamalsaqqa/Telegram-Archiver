@@ -4,7 +4,7 @@
 import { TelegramClient } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { z } from 'zod';
-import type { Api } from 'telegram';
+import { Api } from 'telegram';
 import fs from 'fs/promises';
 import path from 'path';
 
