@@ -35,18 +35,20 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const [password, setPassword] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [userPhoneDisplay, setUserPhoneDisplay] = useState('');
 
   useEffect(() => {
-    const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
     const savedApiId = localStorage.getItem(API_ID_KEY);
     const savedApiHash = localStorage.getItem(API_HASH_KEY);
+    const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
+    
     if (savedApiId && savedApiHash) {
       setApiId(savedApiId);
       setApiHash(savedApiHash);
       if (savedSession) {
           setSession(savedSession);
-          // Optional: auto-connect if session exists
-          // runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
+          // Try to auto-connect if session exists
+          runConnect({ apiId: parseInt(savedApiId), apiHash: savedApiHash, session: savedSession });
       }
     }
   }, []);
@@ -69,20 +71,25 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         localStorage.setItem(SESSION_STORAGE_KEY, response.session);
         localStorage.setItem(API_ID_KEY, apiId);
         localStorage.setItem(API_HASH_KEY, apiHash);
+        if(response.phoneNumber){
+            setUserPhoneDisplay(response.phoneNumber);
+        }
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
         setStatus(response.step === 'credentials' ? 'disconnected' : 'connecting'); 
         let logMessage = '';
         if (response.step === 'phone') logMessage = response.error || 'Please enter your phone number.';
-        else if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
-        else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
+        else if (response.step === 'code') logMessage = response.error || 'A verification code has been sent to you. Please enter it.';
+        else if (response.step === 'password') logMessage = response.error || 'Please enter your two-factor authentication password.';
         else if (response.error) logMessage = `[Error] ${response.error}`;
         
-        if (logMessage && logMessage !== logs[logs.length -1]) {
+        if (logMessage && logs[logs.length - 1] !== logMessage) {
             setLogs(prev => [...prev, logMessage]);
         }
         if (response.error) {
              setErrorMessage(response.error);
+        } else {
+             setErrorMessage('');
         }
         setLoginStep(response.step);
       }
@@ -93,8 +100,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       setSession('');
       localStorage.removeItem(SESSION_STORAGE_KEY);
       const errorText = `[Error] An unexpected error occurred: ${e.message}`;
-      setLogs(prev => [...prev, errorText]);
-      setErrorMessage('An unexpected error occurred. Check console for details.');
+      if (logs[logs.length-1] !== errorText) {
+          setLogs(prev => [...prev, errorText]);
+      }
+      setErrorMessage('An unexpected error occurred. Check the console for details.');
     } finally {
       setIsProcessing(false);
     }
@@ -152,6 +161,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     setPassword('');
     setLoginStep('credentials');
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    setUserPhoneDisplay('');
     setLogs(['Successfully logged out.']);
     setErrorMessage('');
   };
@@ -164,7 +174,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
     switch (status) {
       case 'connected':
-        return <><Wifi className="text-green-500" /> Status: Connected as {phoneNumber}</>;
+        return <><Wifi className="text-green-500" /> Status: Connected as {userPhoneDisplay}</>;
       case 'connecting':
          let message = 'Connecting...';
          if (loginStep === 'phone') message = 'Awaiting Phone Number...';
