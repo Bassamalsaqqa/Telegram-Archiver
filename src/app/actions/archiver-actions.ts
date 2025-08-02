@@ -52,6 +52,52 @@ function getSelectedMediaType(message: Api.Message, mediaTypes: z.infer<typeof I
 }
 
 /**
+ * Generates a descriptive filename for a given media message.
+ * Appends appropriate extensions and uses message ID as a fallback.
+ * @param message - The Telegram message object.
+ * @param mediaType - The type of media ('Photo', 'Video', etc.).
+ * @returns A generated filename string (e.g., "12345.jpg").
+ */
+function generateFileName(message: Api.Message, mediaType: string): string {
+    const messageId = message.id;
+
+    if (mediaType === 'Document' && message.document) {
+        const doc = message.document as Api.Document;
+        const fileNameAttr = doc.attributes.find(
+            (attr): attr is Api.DocumentAttributeFilename => attr instanceof Api.DocumentAttributeFilename
+        );
+        if (fileNameAttr?.fileName) {
+            return fileNameAttr.fileName;
+        }
+    }
+    
+    if (mediaType === 'Audio' && message.audio) {
+         const audio = message.audio as Api.Audio;
+         const fileNameAttr = audio.attributes.find(
+             (attr): attr is Api.DocumentAttributeFilename => attr instanceof Api.DocumentAttributeFilename
+         );
+         if (fileNameAttr?.fileName) {
+             return fileNameAttr.fileName;
+         }
+         return `${messageId}.mp3`;
+    }
+
+    if (mediaType === 'Video') {
+        return `${messageId}.mp4`;
+    }
+
+    if (mediaType === 'Photo') {
+        return `${messageId}.jpg`;
+    }
+    
+    // Fallback for documents without a filename attribute
+    const doc = message.document as Api.Document;
+    const extension = doc?.mimeType?.split('/')[1] || 'bin';
+    return `${messageId}.${extension}`;
+}
+
+
+/**
  * Sanitizes a string to be used as a valid directory name.
  * @param name - The input string.
  * @returns A sanitized string safe for use as a directory name.
@@ -137,11 +183,8 @@ export async function startArchiving(
 
         const dateBasedPath = path.join(config.destinationPath, sanitizedChannelId, year.toString(), month, day);
         await fs.mkdir(dateBasedPath, { recursive: true });
-
-        const fileNameAttr = (message.document as Api.Document)?.attributes.find(
-          (attr): attr is Api.DocumentAttributeFilename => attr instanceof Api.DocumentAttributeFilename
-        );
-        const baseFileName = fileNameAttr?.fileName ?? `${message.id}`;
+        
+        const baseFileName = generateFileName(message, mediaType);
         const mediaFilePath = path.join(dateBasedPath, baseFileName);
         const metaFilePath = path.join(dateBasedPath, `${path.parse(baseFileName).name}.txt`);
 
