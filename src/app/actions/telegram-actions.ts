@@ -38,6 +38,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
                 return password;
             },
             onError: (err) => {
+                // This is crucial to properly handle login errors
                 throw err;
             },
         });
@@ -46,15 +47,16 @@ export async function connect(input: z.infer<typeof InputSchema>) {
 
     } catch (err: any) {
         const errorMessage = err.message || '';
-        
+        const currentSession = client.session.save() as string;
+
         if (errorMessage.includes('PHONE_NUMBER_NEEDED')) {
-            return { step: 'phone' as const, session: client.session.save() as string };
+            return { step: 'phone' as const, session: currentSession };
         }
         if (errorMessage.includes('PHONE_CODE_NEEDED') || errorMessage.includes('PHONE_CODE_INVALID') || errorMessage.includes('A code has been sent')) {
-             return { step: 'code' as const, session: client.session.save() as string };
+             return { step: 'code' as const, session: currentSession };
         }
         if (errorMessage.includes('SESSION_PASSWORD_NEEDED') || errorMessage.includes('2FA_PASSWORD_NEEDED')) {
-            return { step: 'password' as const, session: client.session.save() as string };
+            return { step: 'password' as const, session: currentSession };
         }
         if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
             if(client.connected){
@@ -73,6 +75,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
             await client.disconnect();
         }
         
+        // Throw for any other unexpected errors
         throw new Error(`An unexpected error occurred: ${errorMessage}`);
     }
 }

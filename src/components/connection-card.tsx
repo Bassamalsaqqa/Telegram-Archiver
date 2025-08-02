@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,8 @@ interface ConnectionCardProps {
   setLogs: Dispatch<SetStateAction<string[]>>;
 }
 
+const SESSION_STORAGE_KEY = 'telegram_session';
+
 export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, logs, setLogs }: ConnectionCardProps) {
   const [loginStep, setLoginStep] = useState<LoginStep>('credentials');
   const [apiId, setApiId] = useState('');
@@ -31,13 +33,28 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const [password, setPassword] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
+  useEffect(() => {
+    // Attempt to load session from localStorage on initial component mount
+    const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (savedSession) {
+      setSession(savedSession);
+    }
+  }, []);
+
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
     setStatus('connecting');
     
     try {
       const response = await connect(payload);
-      setSession(response.session || session);
+      
+      if (response.session) {
+        setSession(response.session);
+        // Persist session on successful steps
+        if (response.step === 'connected') {
+          localStorage.setItem(SESSION_STORAGE_KEY, response.session);
+        }
+      }
       
       if (response.step === 'connected') {
         setStatus('connected');
@@ -51,7 +68,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
         else if (response.error) logMessage = `[Error] ${response.error}`;
         
-        if (logMessage) {
+        if (logMessage && logs[logs.length-1] !== logMessage) {
             setLogs(prev => [...prev, logMessage]);
         }
         setLoginStep(response.step);
@@ -61,7 +78,8 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       setStatus('error');
       setLoginStep('credentials');
       setSession('');
-      setLogs(prev => [...prev, `[Error] ${e.message}`]);
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      setLogs(prev => [...prev, `[Error] An unexpected error occurred: ${e.message}`]);
     } finally {
       setIsProcessing(false);
     }
@@ -73,7 +91,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       return;
     }
     setLogs(prev => [...prev, 'Attempting to connect...']);
-    runConnect({ apiId: parseInt(apiId), apiHash });
+    runConnect({ apiId: parseInt(apiId), apiHash, session });
   };
 
   const handlePhoneSubmit = async () => {
@@ -112,6 +130,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     setPhoneCode('');
     setPassword('');
     setLoginStep('credentials');
+    localStorage.removeItem(SESSION_STORAGE_KEY);
     setLogs(['Successfully logged out.']);
   };
   
@@ -136,7 +155,6 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         return <><WifiOff className="text-muted-foreground" /> Status: Not Connected</>;
     }
   };
-
 
   return (
     <Card className="h-full flex flex-col">
