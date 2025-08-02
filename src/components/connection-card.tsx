@@ -8,9 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LogIn, LogOut, Wifi, WifiOff, LoaderCircle } from 'lucide-react';
 import type { ConnectionStatus } from '@/app/page';
-import { connect } from '@/ai/flows/telegram-flow';
+import { connect } from '@/app/actions/telegram-actions';
 
-type LoginStep = 'credentials' | 'phone' | 'code' | 'password';
+type LoginStep = 'credentials' | 'phone' | 'code' | 'password' | 'connected';
 
 interface ConnectionCardProps {
   status: ConnectionStatus;
@@ -32,17 +32,17 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     setStatus('connecting');
     try {
       const response = await connect(payload);
-      setSession(response.session);
+      setSession(response.session || '');
 
       if (response.step === 'connected') {
         setStatus('connected');
         setLogs(prev => [...prev, 'Successfully connected!']);
-        setLoginStep('credentials'); // Reset for logout view
+        setLoginStep('connected'); 
       } else {
         setLoginStep(response.step);
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
-        if (response.step === 'code') logMessage = 'Please enter the code sent to you.';
+        if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
         if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
         setLogs(prev => [...prev, logMessage]);
       }
@@ -67,16 +67,24 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       setLogs(prev => [...prev, '[Error] Phone number is required.']);
       return;
     }
-    setLogs(prev => [...prev, 'Phone number submitted. Awaiting code...']);
+    setLogs(prev => [...prev, 'Phone number submitted. Requesting code...']);
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber });
   };
   
   const handleCodeSubmit = async () => {
+    if(!phoneCode) {
+        setLogs(prev => [...prev, '[Error] Verification code is required.']);
+        return;
+    }
     setLogs(prev => [...prev, 'Verification code submitted.']);
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode });
   };
 
   const handlePasswordSubmit = async () => {
+    if(!password){
+        setLogs(prev => [...prev, '[Error] Password is required.']);
+        return;
+    }
     setLogs(prev => [...prev, 'Password submitted.']);
     runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode, password });
   }
@@ -111,11 +119,13 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     }
   };
 
+  const isConnecting = status === 'connecting';
+
   return (
     <Card className="h-full flex flex-col">
       <CardHeader>
         <CardTitle>Connection Settings</CardTitle>
-        <CardDescription>Configure your Telegram API credentials and connect.</CardDescription>
+        <CardDescription>Enter your Telegram API credentials to connect.</CardDescription>
       </CardHeader>
       <CardContent className="flex-grow space-y-4">
         {status !== 'connected' && (
@@ -124,30 +134,30 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
               <>
                 <div className="space-y-2">
                   <Label htmlFor="apiId">API ID</Label>
-                  <Input id="apiId" placeholder="Your API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={status === 'connecting'} />
+                  <Input id="apiId" placeholder="Your Telegram API ID" value={apiId} onChange={e => setApiId(e.target.value)} disabled={isConnecting} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="apiHash">API Hash</Label>
-                  <Input id="apiHash" type="password" placeholder="Your API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={status === 'connecting'} />
+                  <Input id="apiHash" type="password" placeholder="Your Telegram API Hash" value={apiHash} onChange={e => setApiHash(e.target.value)} disabled={isConnecting} />
                 </div>
               </>
             )}
             {loginStep === 'phone' && (
               <div className="space-y-2">
                 <Label htmlFor="phone">Phone Number</Label>
-                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} />
+                <Input id="phone" placeholder="+1234567890" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} disabled={isConnecting} />
               </div>
             )}
             {loginStep === 'code' && (
               <div className="space-y-2">
                 <Label htmlFor="code">Verification Code</Label>
-                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} />
+                <Input id="code" placeholder="Enter code from Telegram" value={phoneCode} onChange={e => setPhoneCode(e.target.value)} disabled={isConnecting}/>
               </div>
             )}
             {loginStep === 'password' && (
               <div className="space-y-2">
                 <Label htmlFor="password">2FA Password</Label>
-                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} />
+                <Input id="password" type="password" placeholder="Enter your 2FA password" value={password} onChange={e => setPassword(e.target.value)} disabled={isConnecting}/>
               </div>
             )}
           </>
@@ -157,10 +167,10 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={status === 'connecting'}><LogIn /> Connect</Button>}
-        {status === 'connecting' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full">Submit Phone</Button>}
-        {status === 'connecting' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full">Submit Code</Button>}
-        {status === 'connecting' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full">Submit Password</Button>}
+        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={isConnecting}><LogIn /> Connect</Button>}
+        {status !== 'connected' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full" disabled={isConnecting}>Submit Phone</Button>}
+        {status !== 'connected' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full" disabled={isConnecting}>Submit Code</Button>}
+        {status !== 'connected' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full" disabled={isConnecting}>Submit Password</Button>}
         {status === 'connected' && <Button variant="destructive" onClick={handleLogout} className="w-full"><LogOut /> Logout</Button>}
       </CardFooter>
     </Card>
