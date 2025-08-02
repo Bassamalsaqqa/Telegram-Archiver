@@ -60,6 +60,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     
     try {
       const response = await connect(payload);
+      setLogs(prev => [...prev, `Server Response: ${JSON.stringify(response)}`]);
       
       if (response.session) {
         setSession(response.session);
