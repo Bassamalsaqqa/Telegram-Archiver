@@ -9,7 +9,6 @@ import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions";
-import { tool } from 'genkit';
 
 let client: TelegramClient;
 
@@ -30,10 +29,9 @@ const ConnectOutputSchema = z.object({
 export type ConnectOutput = z.infer<typeof ConnectOutputSchema>;
 
 
-export const connect = tool(
+export const connect = ai.defineFlow(
   {
     name: 'connect',
-    description: 'Connects to Telegram, handling the multi-step login process.',
     inputSchema: ConnectInputSchema,
     outputSchema: ConnectOutputSchema,
   },
@@ -50,25 +48,38 @@ export const connect = tool(
     }
     
     if (input.phoneNumber && !input.phoneCode && !input.password) {
-        await client.sendCode({
+        const result = await client.sendCode({
             apiId: input.apiId,
             apiHash: input.apiHash,
         }, input.phoneNumber);
-        return { step: 'code', session: client.session.save() as string };
+        // a session is created after sendCode, so we need to save it
+        const sessionString = client.session.save();
+        
+        // we need to store the phoneCodeHash to use it in the next step
+        (client as any).phoneCodeHash = result.phoneCodeHash;
+
+        return { step: 'code', session: sessionString as string };
     }
     
     if(input.phoneNumber && input.phoneCode) {
         try {
-            await client.invoke(new (require('telegram/tl/functions/auth/SignIn'))({
+            const phoneCodeHash = (client as any).phoneCodeHash;
+            if (!phoneCodeHash) {
+                // This case can happen if the server restarts, for simplicity we restart the login flow
+                return { step: 'phone', session: '' };
+            }
+            await client.signIn({
                 phoneNumber: input.phoneNumber,
-                phoneCodeHash: (await client.sendCode({apiId: input.apiId, apiHash: input.apiHash}, input.phoneNumber)).phoneCodeHash,
-                phoneCode: input.phoneCode
-            }));
+                phoneCodeHash: phoneCodeHash,
+                phoneCode: input.phoneCode,
+            } as any);
+
             return { step: 'connected', session: client.session.save() as string };
         } catch (err: any) {
             if (err.errorMessage === "SESSION_PASSWORD_NEEDED") {
                 return { step: 'password', session: client.session.save() as string };
             }
+            throw err;
         }
     }
     

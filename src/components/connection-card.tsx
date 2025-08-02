@@ -78,7 +78,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const handlePasswordSubmit = async () => {
     setLogs(prev => [...prev, 'Password submitted.']);
-    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, password });
+    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode, password });
   }
 
   const handleLogout = () => {
@@ -157,7 +157,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         </div>
       </CardContent>
       <CardFooter>
-        {status === 'disconnected' && <Button onClick={handleConnect} className="w-full"><LogIn /> Connect</Button>}
+        {status !== 'connected' && loginStep === 'credentials' && <Button onClick={handleConnect} className="w-full" disabled={status === 'connecting'}><LogIn /> Connect</Button>}
         {status === 'connecting' && loginStep === 'phone' && <Button onClick={handlePhoneSubmit} className="w-full">Submit Phone</Button>}
         {status === 'connecting' && loginStep === 'code' && <Button onClick={handleCodeSubmit} className="w-full">Submit Code</Button>}
         {status === 'connecting' && loginStep === 'password' && <Button onClick={handlePasswordSubmit} className="w-full">Submit Password</Button>}
