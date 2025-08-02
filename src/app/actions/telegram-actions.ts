@@ -22,8 +22,6 @@ export async function connect(input: z.infer<typeof InputSchema>) {
         connectionRetries: 5,
     });
     
-    // The .start() method will handle the entire connection and login flow.
-    // It will return the next step required from the user if the login is not complete.
     try {
         await client.start({
             phoneNumber: async () => {
@@ -39,6 +37,7 @@ export async function connect(input: z.infer<typeof InputSchema>) {
                 return password;
             },
             onError: (err) => {
+                // This is crucial to propagate errors correctly.
                 throw err;
             },
         });
@@ -47,29 +46,30 @@ export async function connect(input: z.infer<typeof InputSchema>) {
         return { step: 'connected' as const, session: client.session.save() as string };
 
     } catch (err: any) {
-        if (err.message === 'PHONE_NUMBER_NEEDED') {
+        // The error messages from the library guide us to the next step.
+        const errorMessage = err.message || err.errorMessage || '';
+        
+        if (errorMessage.includes('PHONE_NUMBER_NEEDED')) {
             return { step: 'phone' as const, session: client.session.save() as string };
         }
-        if (err.message === 'PHONE_CODE_NEEDED' || err.errorMessage === 'PHONE_CODE_INVALID') {
-            return { step: 'code' as const, session: client.session.save() as string };
+        if (errorMessage.includes('PHONE_CODE_NEEDED') || errorMessage.includes('PHONE_CODE_INVALID') || errorMessage.includes('A code has been sent')) {
+             return { step: 'code' as const, session: client.session.save() as string };
         }
-        if (err.message === 'PASSWORD_NEEDED' || err.errorMessage === 'SESSION_PASSWORD_NEEDED') {
+        if (errorMessage.includes('SESSION_PASSWORD_NEEDED') || errorMessage.includes('PASSWORD_NEEDED')) {
             return { step: 'password' as const, session: client.session.save() as string };
         }
-        // For other errors, like invalid phone number, let's reset the flow.
-        if (err.errorMessage === 'PHONE_NUMBER_INVALID') {
+        if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
+            // If the number is bad, reset the session and start over.
             await client.disconnect();
             return { step: 'phone' as const, session: '' };
         }
-        if (err.message === 'A code has been sent to your phone number') {
-             return { step: 'code' as const, session: client.session.save() as string };
-        }
 
-
-        // Disconnect and rethrow for unknown errors
-        if(client.connected) {
+        // For unknown errors, disconnect if we are connected and rethrow.
+        if (client.connected) {
             await client.disconnect();
         }
-        throw err;
+        
+        // Let the frontend know about the error.
+        throw new Error(`An unexpected error occurred: ${errorMessage}`);
     }
 }

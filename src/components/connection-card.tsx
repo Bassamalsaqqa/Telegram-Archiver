@@ -31,34 +31,37 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
-    // Don't set status to "connecting" unless we are at the initial step
     if (loginStep === 'credentials' && !payload.session) {
         setStatus('connecting');
     }
     
     try {
       const response = await connect(payload);
-      setSession(response.session || session); // Persist session through steps
+      setSession(response.session || session);
       
-
       if (response.step === 'connected') {
         setStatus('connected');
         setLoginStep('connected');
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
-        setStatus('connecting'); // It's still a 'connecting' process, but user input is needed
+        // Still connecting, but requires user input.
+        // We set status to "connecting" but the UI will show the correct prompt.
+        setStatus('connecting'); 
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
-        if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
-        if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
-        setLogs(prev => [...prev, logMessage]);
+        else if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
+        else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
+        
+        if (logMessage) {
+            setLogs(prev => [...prev, logMessage]);
+        }
         setLoginStep(response.step);
       }
     } catch (e: any) {
       console.error(e);
       setStatus('error');
-      setLoginStep('credentials'); // Reset on error
-      setSession(''); // Clear session on error
+      setLoginStep('credentials');
+      setSession('');
       setLogs(prev => [...prev, `[Error] ${e.message}`]);
     } finally {
       setIsProcessing(false);
@@ -116,7 +119,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const isInputDisabled = isProcessing;
 
   const getStatusIndicator = () => {
-    if (isProcessing && status !== 'disconnected') {
+    if (isProcessing) {
       return <><LoaderCircle className="animate-spin" /> Status: Connecting...</>;
     }
     switch (status) {
