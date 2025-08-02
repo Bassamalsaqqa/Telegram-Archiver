@@ -50,12 +50,20 @@ function getSelectedMediaType(message: Api.Message, mediaTypes: z.infer<typeof I
 }
 
 /**
+ * Sanitizes a string to be used as a valid directory name.
+ * @param name - The input string.
+ * @returns A sanitized string safe for use as a directory name.
+ */
+function sanitizeDirName(name: string): string {
+    return name.replace(/[^a-z0-9_.-]/gi, '_');
+}
+
+
+/**
  * Starts the media archiving process based on the provided job configuration.
  * This server action connects to Telegram, iterates through messages, downloads selected media types,
  * and saves them to the server's filesystem along with their corresponding text captions.
- *
- * NOTE: This is a long-running server action. It collects log messages and returns
- * them all at once upon completion.
+ * The files are organized into a directory structure: destination/channel_id/year/month/day/
  *
  * @param input - The input containing the session string and job configuration.
  * @returns A promise that resolves to an array of log messages.
@@ -93,11 +101,10 @@ export async function startArchiving(
       return logs;
     }
 
-    logs.push(`Verifying destination path: ${config.destinationPath}`);
-    await fs.mkdir(config.destinationPath, { recursive: true });
-
     logs.push(`Fetching channel: ${config.channelId}`);
     const channel = await client.getEntity(config.channelId);
+    const sanitizedChannelId = sanitizeDirName(config.channelId);
+
 
     logs.push('Starting to iterate through messages...');
 
@@ -117,14 +124,21 @@ export async function startArchiving(
       const mediaType = getSelectedMediaType(message, config.mediaTypes);
 
       if (message.media && mediaType) {
-        // The library provides attributes like `document.attributes` which can be used
-        // to get the original filename. We'll fall back to the message ID if not available.
+        
+        const messageDate = new Date(message.date * 1000); // Telegram timestamp is in seconds
+        const year = messageDate.getUTCFullYear();
+        const month = (messageDate.getUTCMonth() + 1).toString().padStart(2, '0');
+        const day = messageDate.getUTCDate().toString().padStart(2, '0');
+
+        const dateBasedPath = path.join(config.destinationPath, sanitizedChannelId, year.toString(), month, day);
+        await fs.mkdir(dateBasedPath, { recursive: true });
+
         const fileNameAttr = (message.document as Api.Document)?.attributes.find(
           (attr): attr is Api.DocumentAttributeFilename => attr instanceof Api.DocumentAttributeFilename
         );
         const baseFileName = fileNameAttr?.fileName ?? `${message.id}`;
-        const mediaFilePath = path.join(config.destinationPath, baseFileName);
-        const metaFilePath = path.join(config.destinationPath, `${path.parse(baseFileName).name}.txt`);
+        const mediaFilePath = path.join(dateBasedPath, baseFileName);
+        const metaFilePath = path.join(dateBasedPath, `${path.parse(baseFileName).name}.txt`);
 
         if (!config.overwrite) {
           try {
@@ -139,7 +153,6 @@ export async function startArchiving(
         
         logs.push(`[${mediaType}] Found in message ${message.id}. Downloading ${baseFileName}...`);
 
-        // Download the actual media file
         const fileBuffer = await client.downloadMedia(message, {
             // progressCallback can be used in the future for real-time progress
         });
@@ -147,7 +160,6 @@ export async function startArchiving(
         if (fileBuffer) {
             await fs.writeFile(mediaFilePath, fileBuffer);
 
-            // Save the message text as a companion .txt file
             if (message.text) {
                 await fs.writeFile(metaFilePath, message.text);
             }
