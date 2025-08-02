@@ -1,3 +1,4 @@
+
 'use server';
 
 import { TelegramClient } from "telegram";
@@ -37,17 +38,14 @@ export async function connect(input: z.infer<typeof InputSchema>) {
                 return password;
             },
             onError: (err) => {
-                // This is crucial to propagate errors correctly.
                 throw err;
             },
         });
         
-        // If we get here, connection is successful
         return { step: 'connected' as const, session: client.session.save() as string };
 
     } catch (err: any) {
-        // The error messages from the library guide us to the next step.
-        const errorMessage = err.message || err.errorMessage || '';
+        const errorMessage = err.message || '';
         
         if (errorMessage.includes('PHONE_NUMBER_NEEDED')) {
             return { step: 'phone' as const, session: client.session.save() as string };
@@ -55,21 +53,26 @@ export async function connect(input: z.infer<typeof InputSchema>) {
         if (errorMessage.includes('PHONE_CODE_NEEDED') || errorMessage.includes('PHONE_CODE_INVALID') || errorMessage.includes('A code has been sent')) {
              return { step: 'code' as const, session: client.session.save() as string };
         }
-        if (errorMessage.includes('SESSION_PASSWORD_NEEDED') || errorMessage.includes('PASSWORD_NEEDED')) {
+        if (errorMessage.includes('SESSION_PASSWORD_NEEDED') || errorMessage.includes('2FA_PASSWORD_NEEDED')) {
             return { step: 'password' as const, session: client.session.save() as string };
         }
         if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
-            // If the number is bad, reset the session and start over.
-            await client.disconnect();
+            if(client.connected){
+                await client.disconnect();
+            }
             return { step: 'phone' as const, session: '' };
         }
+        if (errorMessage.includes('API_ID_INVALID') || errorMessage.includes('API_HASH_INVALID')) {
+            if(client.connected){
+                await client.disconnect();
+            }
+            return { step: 'credentials' as const, session: '', error: 'Invalid API ID or Hash.' };
+        }
 
-        // For unknown errors, disconnect if we are connected and rethrow.
         if (client.connected) {
             await client.disconnect();
         }
         
-        // Let the frontend know about the error.
         throw new Error(`An unexpected error occurred: ${errorMessage}`);
     }
 }

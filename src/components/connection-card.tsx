@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState } from 'react';
@@ -31,9 +32,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
 
   const runConnect = async (payload: any) => {
     setIsProcessing(true);
-    if (loginStep === 'credentials' && !payload.session) {
-        setStatus('connecting');
-    }
+    setStatus('connecting');
     
     try {
       const response = await connect(payload);
@@ -44,15 +43,14 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         setLoginStep('connected');
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
-        // Still connecting, but requires user input.
-        // We set status to "connecting" but the UI will show the correct prompt.
         setStatus('connecting'); 
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
         else if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
         else if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
+        else if (response.error) logMessage = `[Error] ${response.error}`;
         
-        if (logMessage) {
+        if (logMessage && logMessage !== logs[logs.length -1]) {
             setLogs(prev => [...prev, logMessage]);
         }
         setLoginStep(response.step);
