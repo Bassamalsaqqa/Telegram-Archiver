@@ -1,10 +1,9 @@
 
 'use server';
 
-import { TelegramClient } from 'telegram';
+import { TelegramClient, Api } from 'telegram';
 import { StringSession } from 'telegram/sessions';
 import { z } from 'zod';
-import { Api } from 'telegram';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -204,26 +203,28 @@ export async function startArchiving(
     for (const message of messages) {
         processedMessages++;
         let downloaded = false;
+        let mediaFound = false;
 
         // Process media in a specific order to avoid duplicates (e.g., video vs. its thumbnail)
         if (config.mediaTypes.videos && message.video) {
+            mediaFound = true;
             downloaded = await downloadMedia(client, message, 'Video', config, logs);
         } else if (config.mediaTypes.photos && message.photo) {
+            mediaFound = true;
             downloaded = await downloadMedia(client, message, 'Photo', config, logs);
         } else if (config.mediaTypes.documents && message.document) {
+            mediaFound = true;
             downloaded = await downloadMedia(client, message, 'Document', config, logs);
         } else if (config.mediaTypes.audio && message.audio) {
+            mediaFound = true;
             downloaded = await downloadMedia(client, message, 'Audio', config, logs);
         }
 
-        if (downloaded) {
-            filesDownloaded++;
-        } else if (message.media) {
-            // If we are here, it means a media was present but was either not of a selected type,
-            // or it was skipped. If the log message for skipping was added, we count it.
-            const lastLog = logs[logs.length - 1] || '';
-            if (lastLog.startsWith('[Skip]')) {
-                 filesSkipped++;
+        if (mediaFound) {
+            if (downloaded) {
+                filesDownloaded++;
+            } else {
+                filesSkipped++;
             }
         }
     }
