@@ -69,7 +69,9 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       if (response.step === 'connected') {
         setStatus('connected');
         setLoginStep('connected');
-        localStorage.setItem(SESSION_STORAGE_KEY, response.session);
+        if (response.session) {
+          localStorage.setItem(SESSION_STORAGE_KEY, response.session);
+        }
         localStorage.setItem(API_ID_KEY, apiId);
         localStorage.setItem(API_HASH_KEY, apiHash);
         if(response.phoneNumber){
@@ -96,15 +98,15 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
       }
     } catch (e: any) {
       console.error(e);
+      const errorText = `[Error] An unexpected error occurred: ${e.message}`;
+      if (logs[logs.length - 1] !== errorText) {
+          setLogs(prev => [...prev, errorText]);
+      }
+      setErrorMessage(errorText);
       setStatus('error');
       setLoginStep('credentials');
       setSession('');
       localStorage.removeItem(SESSION_STORAGE_KEY);
-      const errorText = `[Error] An unexpected error occurred: ${e.message}`;
-      if (logs[logs.length-1] !== errorText) {
-          setLogs(prev => [...prev, errorText]);
-      }
-      setErrorMessage('An unexpected error occurred. Check the console for details.');
     } finally {
       setIsProcessing(false);
     }
@@ -151,7 +153,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
         return;
     }
     setLogs(prev => [...prev, 'Password submitted.']);
-    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, password });
+    runConnect({ apiId: parseInt(apiId), apiHash, session, phoneNumber, phoneCode, password });
   }
 
   const handleLogout = () => {
