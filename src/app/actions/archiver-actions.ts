@@ -13,6 +13,8 @@ import path from 'path';
  */
 const InputSchema = z.object({
   session: z.string(),
+  apiId: z.number(),
+  apiHash: z.string(),
   config: z.object({
     channelId: z.string(),
     destinationPath: z.string(),
@@ -81,14 +83,17 @@ export async function startArchiving(
     return logs;
   }
 
-  const { session, config } = validatedInput.data;
+  const { session, apiId, apiHash, config } = validatedInput.data;
 
   if (runningProcesses.get(session)) {
     logs.push('[Error] An archiving process is already running for this session.');
     return logs;
   }
+  
+  const client = new TelegramClient(new StringSession(session), apiId, apiHash, {
+      connectionRetries: 5,
+  });
 
-  const client = new TelegramClient(new StringSession(session), 12345, 'abcdef', {});
 
   try {
     runningProcesses.set(session, true);

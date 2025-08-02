@@ -61,6 +61,9 @@ export default function Home() {
   const [phoneNumber, setPhoneNumber] = useState<string>('');
   // State for the active Telegram session string.
   const [session, setSession] = useState('');
+  // State for the API credentials.
+  const [apiId, setApiId] = useState('');
+  const [apiHash, setApiHash] = useState('');
   
   // State for the job configuration, editable by the user.
   const [jobConfig, setJobConfig] = useState<JobConfig>({
@@ -119,6 +122,10 @@ export default function Home() {
                 setSession={setSession}
                 logs={logs}
                 setLogs={setLogs}
+                apiId={apiId}
+                setApiId={setApiId}
+                apiHash={apiHash}
+                setApiHash={setApiHash}
               />
             </div>
             {/* Right Column: Configuration and Execution */}
@@ -135,6 +142,8 @@ export default function Home() {
               />
               <ExecuteCard
                 session={session}
+                apiId={apiId}
+                apiHash={apiHash}
                 config={jobConfig}
                 disabled={!isConnected}
                 status={archivingStatus}

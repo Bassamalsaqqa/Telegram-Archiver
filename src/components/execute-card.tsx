@@ -27,6 +27,8 @@ import { useToast } from '@/hooks/use-toast';
  */
 interface ExecuteCardProps {
   session: string;
+  apiId: string;
+  apiHash: string;
   config: JobConfig;
   disabled: boolean;
   status: ArchivingStatus;
@@ -42,7 +44,7 @@ interface ExecuteCardProps {
  * It displays the current status, a progress bar, and a live activity log.
  * It communicates with a server action to perform the actual archiving.
  */
-export default function ExecuteCard({ session, disabled, config, status, setStatus, progress, setProgress, logs, setLogs }: ExecuteCardProps) {
+export default function ExecuteCard({ session, apiId, apiHash, disabled, config, status, setStatus, progress, setProgress, logs, setLogs }: ExecuteCardProps) {
   const { toast } = useToast();
   // Ref to the log container for auto-scrolling.
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -69,13 +71,21 @@ export default function ExecuteCard({ session, disabled, config, status, setStat
       });
       return;
     }
+     if (!apiId || !apiHash) {
+      toast({
+        variant: "destructive",
+        title: "Missing Credentials",
+        description: "API ID and Hash are missing. Please reconnect.",
+      });
+      return;
+    }
 
     setStatus('running');
     setProgress(50); // Use an indeterminate progress state
     setLogs([`Starting archive for ${config.channelId}... This may take a while.`]);
 
     try {
-      const resultLogs = await startArchiving({ session, config });
+      const resultLogs = await startArchiving({ session, apiId: parseInt(apiId), apiHash, config });
       setLogs(prev => [...prev, ...resultLogs]);
 
       // Determine final status based on the logs from the server

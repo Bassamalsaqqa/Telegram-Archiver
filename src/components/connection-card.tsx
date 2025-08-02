@@ -33,6 +33,14 @@ interface ConnectionCardProps {
   logs: string[];
   /** Function to update the log messages. */
   setLogs: Dispatch<SetStateAction<string[]>>;
+  /** The user's API ID. */
+  apiId: string;
+  /** Function to update the user's API ID. */
+  setApiId: Dispatch<SetStateAction<string>>;
+  /** The user's API Hash. */
+  apiHash: string;
+  /** Function to update the user's API Hash. */
+  setApiHash: Dispatch<SetStateAction<string>>;
 }
 
 /** Local storage keys for persisting connection info. */
@@ -45,12 +53,9 @@ const API_HASH_KEY = 'telegram_api_hash';
  * It handles user input for API credentials, phone number, verification codes,
  * and 2FA passwords. It also persists session data to local storage for automatic reconnections.
  */
-export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, session, setSession, logs, setLogs }: ConnectionCardProps) {
+export default function ConnectionCard({ status, setStatus, phoneNumber, setPhoneNumber, session, setSession, logs, setLogs, apiId, setApiId, apiHash, setApiHash }: ConnectionCardProps) {
   // The current step in the login flow (e.g., 'credentials', 'phone').
   const [loginStep, setLoginStep] = useState<LoginStep>('credentials');
-  // State for API credentials.
-  const [apiId, setApiId] = useState('');
-  const [apiHash, setApiHash] = useState('');
   // State for user inputs during the login process.
   const [phoneCode, setPhoneCode] = useState('');
   const [password, setPassword] = useState('');
