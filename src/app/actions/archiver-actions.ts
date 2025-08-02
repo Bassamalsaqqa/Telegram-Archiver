@@ -35,20 +35,6 @@ const InputSchema = z.object({
 });
 
 /**
- * Checks if a given message contains a media type that the user has selected for download.
- * @param message - The Telegram message object.
- * @param mediaTypes - The user's selected media types from the job configuration.
- * @returns A string representing the type of media found, or null if no selected media is present.
- */
-function getSelectedMediaType(message: Api.Message, mediaTypes: z.infer<typeof InputSchema>['config']['mediaTypes']): string | null {
-    if (mediaTypes.photos && message.photo) return 'Photo';
-    if (mediaTypes.videos && message.video) return 'Video';
-    if (mediaTypes.documents && message.document) return 'Document';
-    if (mediaTypes.audio && message.audio) return 'Audio';
-    return null;
-}
-
-/**
  * Generates a descriptive filename for a given media message.
  * Appends appropriate extensions and uses message ID as a fallback.
  * @param message - The Telegram message object.
@@ -105,6 +91,63 @@ function sanitizeDirName(name: string): string {
 
 
 /**
+ * Downloads a specific piece of media from a message and saves it.
+ * @param client - The connected TelegramClient instance.
+ * @param message - The message containing the media.
+ * @param mediaType - The type of media to download.
+ * @param config - The job configuration.
+ * @param logs - The array of log messages to append to.
+ * @returns A boolean indicating whether the file was downloaded (true) or skipped (false).
+ */
+async function downloadMedia(
+    client: TelegramClient,
+    message: Api.Message,
+    mediaType: 'Video' | 'Photo' | 'Document' | 'Audio',
+    config: z.infer<typeof InputSchema>['config'],
+    logs: string[]
+): Promise<boolean> {
+    const messageDate = new Date(message.date * 1000); // Telegram timestamp is in seconds
+    const year = messageDate.getUTCFullYear();
+    const month = (messageDate.getUTCMonth() + 1).toString().padStart(2, '0');
+    const day = messageDate.getUTCDate().toString().padStart(2, '0');
+    const sanitizedChannelId = sanitizeDirName(config.channelId);
+
+    const dateBasedPath = path.join(config.destinationPath, sanitizedChannelId, year.toString(), month, day);
+    await fs.mkdir(dateBasedPath, { recursive: true });
+    
+    const baseFileName = generateFileName(message, mediaType);
+    const mediaFilePath = path.join(dateBasedPath, baseFileName);
+    const metaFilePath = path.join(dateBasedPath, `${path.parse(baseFileName).name}.txt`);
+
+    if (!config.overwrite) {
+        try {
+            await fs.access(mediaFilePath);
+            logs.push(`[Skip] File already exists: ${baseFileName}`);
+            return false;
+        } catch (e) {
+            // File does not exist, proceed to download.
+        }
+    }
+    
+    logs.push(`[${mediaType}] Found in message ${message.id}. Downloading ${baseFileName}...`);
+
+    const fileBuffer = await client.downloadMedia(message, {
+        // progressCallback can be used in the future for real-time progress
+    });
+
+    if (fileBuffer) {
+        await fs.writeFile(mediaFilePath, fileBuffer);
+
+        if (message.text) {
+            await fs.writeFile(metaFilePath, message.text);
+        }
+        return true;
+    }
+    return false;
+}
+
+
+/**
  * Starts the media archiving process based on the provided job configuration.
  * This server action connects to Telegram, iterates through messages, downloads selected media types,
  * and saves them to the server's filesystem along with their corresponding text captions.
@@ -135,7 +178,6 @@ export async function startArchiving(
 
   try {
     logs.push('Connecting to Telegram...');
-
     await client.connect();
 
     if (!(await client.isUserAuthorized())) {
@@ -145,8 +187,6 @@ export async function startArchiving(
 
     logs.push(`Fetching channel: ${config.channelId}`);
     const channel = await client.getEntity(config.channelId);
-    const sanitizedChannelId = sanitizeDirName(config.channelId);
-
 
     logs.push('Starting to iterate through messages...');
 
@@ -162,49 +202,30 @@ export async function startArchiving(
     let filesSkipped = 0;
 
     for (const message of messages) {
-      processedMessages++;
-      const mediaType = getSelectedMediaType(message, config.mediaTypes);
+        processedMessages++;
+        let downloaded = false;
 
-      if (message.media && mediaType) {
-        
-        const messageDate = new Date(message.date * 1000); // Telegram timestamp is in seconds
-        const year = messageDate.getUTCFullYear();
-        const month = (messageDate.getUTCMonth() + 1).toString().padStart(2, '0');
-        const day = messageDate.getUTCDate().toString().padStart(2, '0');
-
-        const dateBasedPath = path.join(config.destinationPath, sanitizedChannelId, year.toString(), month, day);
-        await fs.mkdir(dateBasedPath, { recursive: true });
-        
-        const baseFileName = generateFileName(message, mediaType);
-        const mediaFilePath = path.join(dateBasedPath, baseFileName);
-        const metaFilePath = path.join(dateBasedPath, `${path.parse(baseFileName).name}.txt`);
-
-        if (!config.overwrite) {
-          try {
-            await fs.access(mediaFilePath);
-            logs.push(`[Skip] File already exists: ${baseFileName}`);
-            filesSkipped++;
-            continue;
-          } catch (e) {
-            // File does not exist, proceed to download.
-          }
+        // Process media in a specific order to avoid duplicates (e.g., video vs. its thumbnail)
+        if (config.mediaTypes.videos && message.video) {
+            downloaded = await downloadMedia(client, message, 'Video', config, logs);
+        } else if (config.mediaTypes.photos && message.photo) {
+            downloaded = await downloadMedia(client, message, 'Photo', config, logs);
+        } else if (config.mediaTypes.documents && message.document) {
+            downloaded = await downloadMedia(client, message, 'Document', config, logs);
+        } else if (config.mediaTypes.audio && message.audio) {
+            downloaded = await downloadMedia(client, message, 'Audio', config, logs);
         }
-        
-        logs.push(`[${mediaType}] Found in message ${message.id}. Downloading ${baseFileName}...`);
 
-        const fileBuffer = await client.downloadMedia(message, {
-            // progressCallback can be used in the future for real-time progress
-        });
-
-        if (fileBuffer) {
-            await fs.writeFile(mediaFilePath, fileBuffer);
-
-            if (message.text) {
-                await fs.writeFile(metaFilePath, message.text);
-            }
+        if (downloaded) {
             filesDownloaded++;
+        } else if (message.media) {
+            // If we are here, it means a media was present but was either not of a selected type,
+            // or it was skipped. If the log message for skipping was added, we count it.
+            const lastLog = logs[logs.length - 1] || '';
+            if (lastLog.startsWith('[Skip]')) {
+                 filesSkipped++;
+            }
         }
-      }
     }
 
     logs.push(`--- Archive Summary ---`);
