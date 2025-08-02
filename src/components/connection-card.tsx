@@ -39,18 +39,20 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
     try {
       const response = await connect(payload);
       setSession(response.session || session); // Persist session through steps
-      setLoginStep(response.step);
+      
 
       if (response.step === 'connected') {
         setStatus('connected');
+        setLoginStep('connected');
         setLogs(prev => [...prev, 'Successfully connected!']);
       } else {
         setStatus('connecting'); // It's still a 'connecting' process, but user input is needed
         let logMessage = '';
         if (response.step === 'phone') logMessage = 'Please enter your phone number.';
-        if (response.step === 'code') logMessage = 'A verification code has been sent. Please enter it.';
+        if (response.step === 'code') logMessage = 'A verification code has been sent to you. Please enter it.';
         if (response.step === 'password') logMessage = 'Please enter your two-factor authentication password.';
         setLogs(prev => [...prev, logMessage]);
+        setLoginStep(response.step);
       }
     } catch (e: any) {
       console.error(e);
@@ -114,7 +116,7 @@ export default function ConnectionCard({ status, setStatus, phoneNumber, setPhon
   const isInputDisabled = isProcessing;
 
   const getStatusIndicator = () => {
-    if (isProcessing && (status === 'connecting' || status === 'connected')) {
+    if (isProcessing && status !== 'disconnected') {
       return <><LoaderCircle className="animate-spin" /> Status: Connecting...</>;
     }
     switch (status) {

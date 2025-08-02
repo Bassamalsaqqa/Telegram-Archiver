@@ -61,6 +61,10 @@ export async function connect(input: z.infer<typeof InputSchema>) {
             await client.disconnect();
             return { step: 'phone' as const, session: '' };
         }
+        if (err.message === 'A code has been sent to your phone number') {
+             return { step: 'code' as const, session: client.session.save() as string };
+        }
+
 
         // Disconnect and rethrow for unknown errors
         if(client.connected) {
