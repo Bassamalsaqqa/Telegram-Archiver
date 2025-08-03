@@ -103,8 +103,15 @@ This section provides a detailed breakdown of every key file and component.
         -   Connects a new `TelegramClient` using the provided session string.
         -   Iterates through channel messages using `client.getMessages()`.
         -   **Filtering**: Checks each message against the `jobConfig` (date range, media type).
-        -   **File System Interaction**: Uses Node.js's `fs` and `path` modules to create directories and save files (`downloadMedia` helper function). It constructs a path like `/destination/channel_name/YYYY/MM/DD/`.
-        -   **Logging**: Appends detailed logs to an array at every step.
+        -   **File System Interaction**:
+            -   Uses Node.js's `fs` and `path` modules to create directories and save files.
+            -   **Directory Structure**: Creates a structured path for each download: `<destinationPath>/<sanitized_channel_id>/<YYYY>/<MM>/<DD>/`. For example: `/tmp/downloads/my_channel/2023/10/27/`. This organizes archived media chronologically.
+            -   **File Naming**:
+                -   For Documents and Audio, it attempts to use the original filename from Telegram's metadata.
+                -   For Photos and Videos (which often don't have a filename), it defaults to using the unique Telegram message ID (e.g., `12345.jpg`, `12346.mp4`).
+                -   If no specific filename can be found, it uses the message ID with a generic extension based on the MIME type.
+            -   **Metadata**: For every media file downloaded, it creates an accompanying `.txt` file with the same base name (e.g., `12345.txt`). This file contains the message ID, timestamp, sender ID, and the text content of the original message, providing valuable context.
+        -   **Logging**: Appends detailed logs to an array at every step (e.g., `[Download]`, `[Skip]`, `[Error]`).
         -   **Return Value**: Returns the entire `logs` array to the client upon completion or failure.
 
 ### 3.3. UI Components (`src/components/`)
@@ -181,6 +188,9 @@ Hello, Firebase Studio. I need you to create a new Next.js application called "T
 - **`archiver-actions.ts`**:
     - Must export an async function `startArchiving(input)`.
     - This function will take the session and job config, connect to Telegram, iterate through messages, filter them, and use the `fs` module to download media to the specified destination path.
+    - **Crucially, it must organize downloaded files into a hierarchical directory structure based on date: `<destinationPath>/<sanitized_channel_id>/<YYYY>/<MM>/<DD>/`.**
+    - It should attempt to use original filenames for documents and audio, and fall back to `message.id` for photos and videos.
+    - For every downloaded file, it must also generate a companion `.txt` metadata file containing details like message ID, date, and sender.
     - It must generate a detailed log of its operations and return the complete log array as its result.
 
 **5. Styling and Layout:**
