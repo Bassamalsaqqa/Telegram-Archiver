@@ -71,7 +71,7 @@ async function downloadMedia(client: TelegramClient, message: Api.Message, media
     try {
       await fs.access(mediaFilePath);
       logs.push(`[Skip] File already exists: ${baseFileName}`);
-      return false; // File exists, indicate skip
+      return false; 
     } catch {}
   }
   
@@ -83,27 +83,29 @@ async function downloadMedia(client: TelegramClient, message: Api.Message, media
       const senderId = message.senderId?.toString() || 'N/A';
       const metadataContent = [`Message ID: ${message.id}`, `Date: ${messageDate.toISOString()}`, `Sender ID: ${senderId}`, `Text:`, message.text || ''].join('\n');
       await fs.writeFile(metaFilePath, metadataContent, { encoding: 'utf-8' });
-      return true; // Download successful
+      logs.push(`[Success] Downloaded ${baseFileName}`);
+      return true;
     } else {
       logs.push(`[Error] No file buffer for message ${message.id}`);
     }
   } catch (err: any) {
     logs.push(`[Error] Failed to download media from message ${message.id}: ${err.message}`);
   }
-  return false; // Download failed or was skipped
+  return false; 
 }
 
 export async function startArchiving(input: z.infer<typeof InputSchema>): Promise<string[]> {
-  const logs: string[] = [];
+  const logs: string[] = [`[${new Date().toISOString()}] Archiving process started.`];
   const validatedInput = InputSchema.safeParse(input);
   if (!validatedInput.success) {
-    const errorMsg = 'Invalid input to startArchiving.';
+    const errorMsg = '[Fatal] Invalid input provided to startArchiving.';
     console.error(errorMsg, validatedInput.error.errors);
-    logs.push(`[Error] ${errorMsg}`);
+    logs.push(errorMsg);
     return logs;
   }
 
   const { session, apiId, apiHash, config } = validatedInput.data;
+  logs.push(`[Debug] Input validated. Config: ${JSON.stringify(config)}`);
   
   if (!Object.values(config.mediaTypes).some(Boolean)) {
     logs.push('[Error] No media types selected. Please select at least one.');
@@ -117,19 +119,21 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     await client.connect();
     logs.push('Connection successful.');
 
+    logs.push('Checking authorization...');
     if (!(await client.isUserAuthorized())) {
-      logs.push('[Error] Session expired or invalid. Please reconnect.');
+      logs.push('[Fatal] Session expired or invalid. Please reconnect.');
       return logs;
     }
+    logs.push('User is authorized.');
 
     let channel;
     try {
-      logs.push(`Fetching channel: ${config.channelId}`);
+      logs.push(`Fetching entity for channel: ${config.channelId}`);
       channel = await client.getEntity(config.channelId);
-      logs.push('Channel entity fetched successfully.');
+      logs.push(`Channel entity fetched successfully: ${JSON.stringify(channel.title)}`);
     } catch (err: any) {
-      const errorMsg = `Could not access channel "${config.channelId}". This could be due to an invalid name, or it might be a private channel. Please check the channel ID and your permissions. Full error: ${err.message}`;
-      logs.push(`[Error] ${errorMsg}`);
+      const errorMsg = `[Fatal] Could not access channel "${config.channelId}". Error: ${err.message}`;
+      logs.push(errorMsg);
       return logs;
     }
 
@@ -141,7 +145,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     const maxMessages = config.maxMessages || 10000;
 
     while (totalMessagesProcessed < maxMessages) {
-      let messages;
+      let messages: Api.Message[];
       try {
         logs.push(`Fetching batch of messages (offset ID: ${offsetId})...`);
         messages = await client.getMessages(channel, {
@@ -151,7 +155,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
         });
         logs.push(`Fetched ${messages.length} messages in this batch.`);
       } catch (err: any) {
-        logs.push(`[Error] Failed to fetch a batch of messages: ${err.message}`);
+        logs.push(`[Fatal] Failed to fetch a batch of messages: ${err.message}`);
         break; 
       }
       
@@ -160,15 +164,15 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
         break;
       }
       
-      let batchHasMedia = false;
       for (const message of messages) {
+        if (!message) continue;
         offsetId = message.id;
         totalMessagesProcessed++;
         
         const messageDate = new Date(message.date * 1000);
         if (config.dates.start && messageDate < config.dates.start) {
           logs.push(`Reached start date limit at message ${message.id}. Stopping.`);
-          totalMessagesProcessed = maxMessages; // Force outer loop to terminate
+          totalMessagesProcessed = maxMessages; 
           break;
         }
         if (config.dates.end && messageDate > config.dates.end) {
@@ -176,23 +180,25 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
         }
 
         let downloaded = false;
+        let mediaFoundInMessage = false;
+
         if (config.mediaTypes.videos && message.video) {
-          downloaded = await downloadMedia(client, message, 'Video', config, logs);
-          batchHasMedia = true;
+            mediaFoundInMessage = true;
+            downloaded = await downloadMedia(client, message, 'Video', config, logs);
         } else if (config.mediaTypes.photos && message.photo) {
-          downloaded = await downloadMedia(client, message, 'Photo', config, logs);
-          batchHasMedia = true;
+            mediaFoundInMessage = true;
+            downloaded = await downloadMedia(client, message, 'Photo', config, logs);
         } else if (config.mediaTypes.documents && message.document) {
-          downloaded = await downloadMedia(client, message, 'Document', config, logs);
-          batchHasMedia = true;
+            mediaFoundInMessage = true;
+            downloaded = await downloadMedia(client, message, 'Document', config, logs);
         } else if (config.mediaTypes.audio && message.audio) {
-          downloaded = await downloadMedia(client, message, 'Audio', config, logs);
-          batchHasMedia = true;
+            mediaFoundInMessage = true;
+            downloaded = await downloadMedia(client, message, 'Audio', config, logs);
         }
 
         if (downloaded) {
           filesDownloaded++;
-        } else if(batchHasMedia) {
+        } else if(mediaFoundInMessage) {
            filesSkipped++;
         }
 
@@ -211,13 +217,16 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     logs.push('Archiving finished successfully.');
 
   } catch (err: any) {
-    const errorMsg = `A fatal, unexpected error occurred during the archiving process: ${err.message}`;
-    logs.push(`[Fatal] ${errorMsg}`);
+    const errorMsg = `[Fatal] A fatal, unexpected error occurred during the archiving process.`;
+    logs.push(errorMsg);
+    logs.push(`Error Message: ${err.message}`);
+    logs.push(`Error Stack: ${err.stack}`);
+    console.error(errorMsg, err);
   } finally {
     if (client.connected) {
       await client.disconnect();
     }
-    logs.push('Disconnected from Telegram.');
+    logs.push(`[${new Date().toISOString()}] Disconnected from Telegram.`);
   }
   return logs;
 }
