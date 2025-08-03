@@ -9,7 +9,7 @@ import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { ChevronsUpDown, DownloadCloud, Replace, History } from 'lucide-react';
+import { ChevronsUpDown, DownloadCloud, Replace, History, RefreshCw } from 'lucide-react';
 import type { JobConfig } from '@/app/page';
 import { Button } from '@/components/ui/button';
 
@@ -96,9 +96,18 @@ export default function PerformanceCard({ config, setConfig, disabled }: Perform
               <Switch id="overwrite" checked={config.overwrite} onCheckedChange={(checked) => setConfig(p => ({...p, overwrite: checked}))} />
               <Label htmlFor="overwrite">Overwrite Existing Files</Label>
             </div>
+            {/* Resume Switch */}
+            <div className="flex items-center space-x-2 pt-2">
+              <RefreshCw className="text-muted-foreground" />
+              <Switch id="resume" checked={config.resume} onCheckedChange={(checked) => setConfig(p => ({...p, resume: checked}))} />
+              <Label htmlFor="resume">Resume from Checkpoint (if available)</Label>
+            </div>
           </CardContent>
         </CollapsibleContent>
       </Collapsible>
     </Card>
   );
 }
+
+
+      

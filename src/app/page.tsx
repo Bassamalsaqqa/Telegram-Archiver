@@ -49,6 +49,7 @@ export interface JobConfig {
   concurrency: number;
   speedLimitKb: number;
   maxMessages?: number;
+  resume?: boolean;
 }
 
 /**
@@ -84,6 +85,7 @@ export default function Home() {
     concurrency: 5,
     speedLimitKb: 0,
     maxMessages: 10000,
+    resume: true,
   });
 
   // State for the archiving process.
@@ -163,3 +165,5 @@ export default function Home() {
     </div>
   );
 }
+
+    

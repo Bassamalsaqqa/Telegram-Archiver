@@ -6,6 +6,7 @@ import { StringSession } from 'telegram/sessions';
 import { z } from 'zod';
 import fs from 'fs/promises';
 import path from 'path';
+import crypto from 'crypto';
 
 const InputSchema = z.object({
   session: z.string(),
@@ -28,8 +29,20 @@ const InputSchema = z.object({
     concurrency: z.number(),
     speedLimitKb: z.number(),
     maxMessages: z.number().optional().default(10000),
+    resume: z.boolean().optional().default(true),
   }),
 });
+
+type Checkpoint = {
+  lastProcessedId: number;
+  totalMessagesProcessed: number;
+  filesDownloaded: number;
+  filesSkipped: number;
+  startTime: string;
+  lastUpdatedTime: string;
+  configHash: string;
+};
+
 
 function generateFileName(message: Api.Message, mediaType: string): string {
   const messageId = message.id;
@@ -114,6 +127,52 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
 
   const client = new TelegramClient(new StringSession(session), apiId, apiHash, { connectionRetries: 5 });
 
+  const sanitizedChannelId = sanitizeDirName(config.channelId);
+  const channelDownloadPath = path.join(config.destinationPath, sanitizedChannelId);
+  await fs.mkdir(channelDownloadPath, { recursive: true });
+  const checkpointPath = path.join(channelDownloadPath, 'checkpoint.json');
+  const configHash = crypto.createHash('md5').update(JSON.stringify(config.mediaTypes) + JSON.stringify(config.dates)).digest('hex');
+
+  let offsetId = 0;
+  let totalMessagesProcessed = 0;
+  let filesDownloaded = 0;
+  let filesSkipped = 0;
+  const startTime = new Date().toISOString();
+
+  if (config.resume) {
+    try {
+      const checkpointData = await fs.readFile(checkpointPath, 'utf-8');
+      const checkpoint: Checkpoint = JSON.parse(checkpointData);
+      if (checkpoint.configHash === configHash) {
+        logs.push(`[Info] Resuming from checkpoint. Last processed ID: ${checkpoint.lastProcessedId}`);
+        offsetId = checkpoint.lastProcessedId;
+        totalMessagesProcessed = checkpoint.totalMessagesProcessed;
+        filesDownloaded = checkpoint.filesDownloaded;
+        filesSkipped = checkpoint.filesSkipped;
+      } else {
+        logs.push('[Info] Config changed. Starting a fresh archive.');
+      }
+    } catch (err) {
+      logs.push('[Info] No valid checkpoint found. Starting a fresh archive.');
+    }
+  }
+
+
+  const saveCheckpoint = async () => {
+    const checkpoint: Checkpoint = {
+      lastProcessedId: offsetId,
+      totalMessagesProcessed,
+      filesDownloaded,
+      filesSkipped,
+      startTime,
+      lastUpdatedTime: new Date().toISOString(),
+      configHash
+    };
+    await fs.writeFile(checkpointPath, JSON.stringify(checkpoint, null, 2), 'utf-8');
+    logs.push(`[Checkpoint] Progress saved. Last ID: ${offsetId}`);
+  };
+
+
   try {
     logs.push('Connecting to Telegram...');
     await client.connect();
@@ -130,7 +189,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     try {
       logs.push(`Fetching entity for channel: ${config.channelId}`);
       channel = await client.getEntity(config.channelId);
-      logs.push(`Channel entity fetched successfully: ${JSON.stringify(channel.title)}`);
+      logs.push(`Channel entity fetched successfully: ${JSON.stringify((channel as any).title)}`);
     } catch (err: any) {
       const errorMsg = `[Fatal] Could not access channel "${config.channelId}". Error: ${err.message}`;
       logs.push(errorMsg);
@@ -138,10 +197,6 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     }
 
     logs.push('Starting to iterate through messages...');
-    let offsetId = 0;
-    let totalMessagesProcessed = 0;
-    let filesDownloaded = 0;
-    let filesSkipped = 0;
     const maxMessages = config.maxMessages || 10000;
 
     while (totalMessagesProcessed < maxMessages) {
@@ -149,10 +204,9 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
       try {
         logs.push(`Fetching batch of messages (offset ID: ${offsetId})...`);
         messages = await client.getMessages(channel, {
-          limit: 20, // Reduced batch size to prevent memory overload
+          limit: 20, 
           offsetId: offsetId,
-          filter: new Api.InputMessagesFilterEmpty(),
-        });
+        }) as Api.Message[];
         logs.push(`Fetched ${messages.length} messages in this batch.`);
       } catch (err: any) {
         logs.push(`[Fatal] Failed to fetch a batch of messages: ${err.message}`);
@@ -213,6 +267,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
         break;
       }
       logs.push(`-- Processed ${totalMessagesProcessed} messages so far.`);
+      await saveCheckpoint(); // Save after each batch
     }
 
     logs.push(`--- Archive Summary ---`);
@@ -220,6 +275,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
     logs.push(`Files downloaded: ${filesDownloaded}`);
     logs.push(`Files skipped (already exist): ${filesSkipped}`);
     logs.push('Archiving finished successfully.');
+    await saveCheckpoint(); // Final save
 
   } catch (err: any) {
     const errorMsg = `[Fatal] A fatal, unexpected error occurred during the archiving process.`;
@@ -235,3 +291,5 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
   }
   return logs;
 }
+
+    
