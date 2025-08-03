@@ -149,7 +149,7 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
       try {
         logs.push(`Fetching batch of messages (offset ID: ${offsetId})...`);
         messages = await client.getMessages(channel, {
-          limit: 100,
+          limit: 20, // Reduced batch size to prevent memory overload
           offsetId: offsetId,
           filter: new Api.InputMessagesFilterEmpty(),
         });
@@ -167,7 +167,6 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
       for (const message of messages) {
         if (!message) continue;
         offsetId = message.id;
-        totalMessagesProcessed++;
         
         const messageDate = new Date(message.date * 1000);
         if (config.dates.start && messageDate < config.dates.start) {
@@ -179,33 +178,39 @@ export async function startArchiving(input: z.infer<typeof InputSchema>): Promis
           continue;
         }
 
-        let downloaded = false;
+        totalMessagesProcessed++;
+        let downloadedInLoop = false;
         let mediaFoundInMessage = false;
 
         if (config.mediaTypes.videos && message.video) {
             mediaFoundInMessage = true;
-            downloaded = await downloadMedia(client, message, 'Video', config, logs);
+            downloadedInLoop = await downloadMedia(client, message, 'Video', config, logs);
         } else if (config.mediaTypes.photos && message.photo) {
             mediaFoundInMessage = true;
-            downloaded = await downloadMedia(client, message, 'Photo', config, logs);
+            downloadedInLoop = await downloadMedia(client, message, 'Photo', config, logs);
         } else if (config.mediaTypes.documents && message.document) {
             mediaFoundInMessage = true;
-            downloaded = await downloadMedia(client, message, 'Document', config, logs);
+            downloadedInLoop = await downloadMedia(client, message, 'Document', config, logs);
         } else if (config.mediaTypes.audio && message.audio) {
             mediaFoundInMessage = true;
-            downloaded = await downloadMedia(client, message, 'Audio', config, logs);
+            downloadedInLoop = await downloadMedia(client, message, 'Audio', config, logs);
         }
 
-        if (downloaded) {
-          filesDownloaded++;
-        } else if(mediaFoundInMessage) {
-           filesSkipped++;
+        if (mediaFoundInMessage) {
+            if (downloadedInLoop) {
+                filesDownloaded++;
+            } else {
+                filesSkipped++;
+            }
         }
-
+        
         if (totalMessagesProcessed >= maxMessages) {
             logs.push(`Reached max message limit of ${maxMessages}.`);
             break;
         }
+      }
+      if (totalMessagesProcessed >= maxMessages) {
+        break;
       }
       logs.push(`-- Processed ${totalMessagesProcessed} messages so far.`);
     }
