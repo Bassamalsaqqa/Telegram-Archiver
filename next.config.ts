@@ -1,3 +1,4 @@
+
 import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
@@ -17,6 +18,12 @@ const nextConfig: NextConfig = {
         pathname: '/**',
       },
     ],
+  },
+  experimental: {
+    serverActions: {
+      bodySizeLimit: '4mb', // Increase body size limit for file uploads if needed
+      executionTimeout: 120, // Increase timeout to 120 seconds
+    },
   },
 };
 

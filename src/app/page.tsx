@@ -69,7 +69,7 @@ export default function Home() {
   // State for the job configuration, editable by the user.
   const [jobConfig, setJobConfig] = useState<JobConfig>({
     channelId: '',
-    destinationPath: '/downloads',
+    destinationPath: '/tmp/downloads',
     dates: {
       start: undefined,
       end: undefined,
